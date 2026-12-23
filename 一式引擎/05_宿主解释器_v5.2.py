@@ -465,7 +465,20 @@ class 宿主:
         前 = len(self.缓)
         for spec in (批 or []):
             ns["入"] = Dot(spec)
+            前条 = len(self.缓)
             self.跑律("入流", dict(self._rules)["入流"], ns)
+            # 维在律语言里取不稳（入.get 可能被 Dot 挡住），在此由宿主补落到本批新断言上
+            _v = spec.get("维") if isinstance(spec, dict) else None
+            if _v:
+                for _a in self.缓[前条:]:
+                    if not getattr(_a, "维", None):
+                        try:
+                            setattr(_a, "维", dict(_v))
+                        except Exception:
+                            try:
+                                _a.__dict__["维"] = dict(_v)
+                            except Exception:
+                                pass
         self.到 = 域(self.缓[前:])   # 到 = 本拍新到
         for a in self.到:            # 新到者登比权索引（幂等：增过账可能已登）
             self.入账(a)
