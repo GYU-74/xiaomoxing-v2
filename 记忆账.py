@@ -50,6 +50,10 @@ class 记忆账:
         self.宿主 = self.一式.eng
         self.索引 = {}          # 文 → {次数, 拍, 时, 源, 对}（视图；丢了只少联想线索）
         self.视图表 = {}
+        # 边靠踩：每条分子对的“最后被踩的拍”与反向索引（分子 → 键）。
+        # 没被踩的边按 学习率/上限 折现（用一式已有常数，零新常数）——梦写的一笔没人跟踩就淡掉。
+        self.踩拍 = {}
+        self.含 = {}
         self.入流总数 = 0
         self.已写行数 = 0
         self.重放行数 = 0
@@ -172,6 +176,12 @@ class 记忆账:
         旧 = self.索引.get(文)
         对 = set(self.宿主.对(文))
         分 = set(self.宿主.分子(文))
+        # 边靠踩：本句每次入流算“踩”过它的所有对；顺带建反向索引（含该分子的所有键）
+        踩 = int(行.get("拍") or 0) or int(self.宿主.机.拍) or 1   # 拍未知按当前拍，免被当成“很久没踩”
+        for k in 对:
+            self.踩拍[k] = 踩
+            for m in str(k).split("|"):
+                self.含.setdefault(m, set()).add(k)
         if 旧 is None:
             self.索引[文] = {"次数": 1, "拍": int(行.get("拍") or 0),
                              "时": int(行.get("时") or 0),
@@ -224,15 +234,27 @@ class 记忆账:
         """该文本在这份账里的地位：权=它在 W 里所有分子对的权和（不截断）。"""
         文 = str(文 or "")
         with self._锁:
+            if not self.含 and self.宿主.W:     # 重放后惰性重建反向索引（纯视图，不写账）
+                for k in self.宿主.W:
+                    for m in str(k).split("|"):
+                        self.含.setdefault(m, set()).add(k)
             W = self.宿主.W
-            对 = self.宿主.对(文)
+            对 = set(self.宿主.对(文))
+            分子 = set(self.宿主.分子(文))
+            for k in 对:
+                分子 |= set(str(k).split("|"))
+            键集 = set(对)
+            for m in 分子:                      # 跨对也读：章鱼|老师 同时挂在两端账下
+                键集 |= self.含.get(m, set())
+            今 = int(self.宿主.机.拍)
+            率 = self._衰率()
             权 = 0.0
             数 = 0
             最强 = 0.0
-            for k in 对:
+            for k in 键集:
                 if k not in W:          # 只读不建：查账不许顺手造键
                     continue
-                v = float(W[k].权)
+                v = float(W[k].权) * ((1.0 - 率) ** max(0, 今 - int(self.踩拍.get(k, 今))))
                 权 += v
                 数 += 1
                 if abs(v) > abs(最强):
@@ -280,7 +302,7 @@ class 记忆账:
                 "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
                 "位": 位, "在上链": 在上链, "链上数": 链上数, "根权": round(根权, 6),
                 "无尺": bool(末 is not None and 根权 <= 0),
-                "在册": bool(活),
+                "在册": bool(活) or (文 in self.索引),   # 断言可被忘，账（日志）不丢
                 "态": 末.态 if 末 else "未入流",
                 "源": 末.源 if 末 else (印.get("源") or ""),
                 "印证": max([int(a.印证) for a in 活], default=0),
@@ -288,6 +310,13 @@ class 记忆账:
                 "入流次数": 印.get("次数", 0),
                 "最近入流": ({"拍": 印.get("拍"), "时": 印.get("时"),
                               "源": 印.get("源")} if 印 else None)}
+
+    def _衰率(self):
+        """边衰速率＝一式已有的 `供.学习率`（零新常数）；读不到就不衰（0）。"""
+        try:
+            return float(self.一式.env["供"]["学习率"])
+        except Exception:
+            return 0.0
 
     def 读W批量(self, 文表):
         return [self.读W(t) for t in (文表 or [])]
