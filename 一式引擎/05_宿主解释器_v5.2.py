@@ -262,6 +262,21 @@ class 宿主:
                 out[k] = max(float(out.get(k, 0) or 0), float(v or 0))
             except Exception:
                 out.setdefault(k, v)
+        # 新造两维（只用已有量：极 / 权 / 混权，零新常数）
+        # 情：情感方向，按权加权的两极和；势均力敌→0（中性）。
+        # 冲：对立强度，只有异极才有；同极→0。
+        pa = 1.0 if int(getattr(A, "极", 1) or 1) >= 0 else -1.0
+        pb = 1.0 if int(getattr(B, "极", 1) or 1) >= 0 else -1.0
+        wa = float(getattr(A, "权", 0) or 0)
+        wb = float(getattr(B, "权", 0) or 0)
+        大 = max(wa, wb, 1e-9)
+        和 = max(wa + wb, 1e-9)
+        out["情"] = round((pa * wa + pb * wb) / 和, 6)   # 权和归一：天然落在 [-1,1]
+        try:
+            混 = float(self.混权(a, b))
+        except Exception:
+            混 = 0.0
+        out["冲"] = round((混 / 大) if pa * pb < 0 else 0.0, 6)
         return out
 
     def 混文(self, a, b):

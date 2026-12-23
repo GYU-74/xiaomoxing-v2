@@ -50,8 +50,11 @@ if 混 is not None:
     并 = dict(正维)
     for k, v in 负维.items():
         并[k] = max(float(并.get(k, 0) or 0), float(v or 0))
-    判(维 == 并, "S4 混文的维＝两端维并集（每维取最大）", {"混文维": 维, "期望": 并})
-    判(len([1 for v in 维.values() if float(v or 0) > 0]) == 3, "S5 混文维数=3（比任一端都高维）", {"维数": len(维)})
+    判(all(abs(float(维.get(k, -9))) - float(v) < 1e-9 for k, v in 并.items()),
+       "S4 混文的并集维＝两端每维取最大（CI 之后另有 情/冲）", {"混文维": 维, "并集期望": 并})
+    判(len([1 for k, v in 维.items() if k not in ("情", "冲") and float(v or 0) > 0]) == 3,
+       "S5 并集维数=3（比任一端 2 都高维）", {"维表": 维})
+    判("情" in 维 and "冲" in 维, "S5b 另有新造的 情/冲 两维（判据 CI）", {"情": 维.get("情"), "冲": 维.get("冲")})
     判(getattr(混, "源", "") == "虚", "S6 自输入事件是虚源（参与但不冒充真）", {"源": getattr(混, "源", "")})
     判(getattr(混, "权", 9) < min(float(正.权), float(负.权)), "S7 混文权低于两端（假的就低权）",
        {"混权": round(float(混.权), 4), "两端": [round(float(正.权), 4), round(float(负.权), 4)]})
