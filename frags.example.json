@@ -1,0 +1,102 @@
+[
+  {
+    "feature": "代码/表格",
+    "name": "读文本并按行拆分",
+    "need": "读取 文本 分行 表格",
+    "fin": "str",
+    "fout": "list[str]",
+    "source": "Path(sys.argv[1]).read_text(encoding=\"utf-8\")",
+    "probe": "'a\\nb'",
+    "code": "import sys\nfrom pathlib import Path\n\n\ndef split_lines(text: str) -> list[str]:\n    return [x for x in text.splitlines() if x.strip()]\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "按逗号拆列",
+    "need": "表格 分行 拆分 列",
+    "fin": "list[str]",
+    "fout": "list[list[str]]",
+    "probe": "['a,b']",
+    "code": "def to_rows(lines: list[str]) -> list[list[str]]:\n    return [line.split(\",\") for line in lines]\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "统计行列数",
+    "need": "统计 行数 列数",
+    "fin": "list[list[str]]",
+    "fout": "dict",
+    "probe": "[['a', 'b']]",
+    "code": "def count_rows(rows: list[list[str]]) -> dict:\n    return {\"rows\": len(rows), \"cols\": len(rows[0]) if rows else 0}\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "输出 JSON",
+    "need": "输出 json 文本",
+    "fin": "dict",
+    "fout": "str",
+    "probe": "{'rows': 1}",
+    "code": "import json\n\n\ndef emit_json(obj: dict) -> str:\n    return json.dumps(obj, ensure_ascii=False)\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "按地区汇总金额",
+    "need": "按地区汇总金额 分组 求和",
+    "fin": "list[list[str]]",
+    "fout": "dict",
+    "probe": "[['地区', '月份', '金额'], ['东', '1', '10'], ['东', '2', '20']]",
+    "code": "def group_sum(rows: list[list[str]]) -> dict:\n    out = {}\n    for row in rows[1:]:\n        if len(row) >= 3:\n            out[row[0]] = out.get(row[0], 0) + int(row[2])\n    return out\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "金额列求和",
+    "need": "金额列求和 汇总 合计",
+    "fin": "list[list[str]]",
+    "fout": "dict",
+    "probe": "[['地区', '月份', '金额'], ['东', '1', '10'], ['南', '2', '20']]",
+    "code": "def sum_amount(rows: list[list[str]]) -> dict:\n    return {\"total\": sum(int(r[2]) for r in rows[1:] if len(r) >= 3)}\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "清洗空行与重复行",
+    "need": "清洗 空行 重复行 去重 清理",
+    "fin": "list[str]",
+    "fout": "list[str]",
+    "probe": "['a', '', 'a', 'b']",
+    "code": "def clean_lines(lines: list[str]) -> list[str]:\n    seen, out = set(), []\n    for line in lines:\n        s = line.strip()\n        if s and s not in seen:\n            seen.add(s)\n            out.append(s)\n    return out\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "输出列表 JSON",
+    "need": "输出 列表 json 文本",
+    "fin": "list[str]",
+    "fout": "str",
+    "probe": "['a', 'b']",
+    "code": "import json\n\n\ndef emit_list(obj: list[str]) -> str:\n    return json.dumps(obj, ensure_ascii=False)\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "按月份汇总金额",
+    "need": "按月份汇总金额 按月 分组 汇总",
+    "fin": "list[list[str]]",
+    "fout": "dict",
+    "probe": "[['地区', '月份', '金额'], ['东', '1', '10'], ['东', '2', '20']]",
+    "code": "def group_month(rows: list[list[str]]) -> dict:\n    out = {}\n    for row in rows[1:]:\n        if len(row) >= 3:\n            out[row[1]] = out.get(row[1], 0) + int(row[2])\n    return out\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "取金额列最大值",
+    "need": "取金额列最大值 最大值 金额 列",
+    "fin": "list[list[str]]",
+    "fout": "dict",
+    "probe": "[['地区', '月份', '金额'], ['东', '1', '10'], ['南', '2', '20']]",
+    "code": "def max_amount(rows: list[list[str]]) -> dict:\n    vals = [int(r[2]) for r in rows[1:] if len(r) >= 3]\n    return {\"max\": max(vals) if vals else 0}\n"
+  },
+  {
+    "feature": "代码/表格",
+    "name": "转成 Markdown 表格",
+    "need": "转成 markdown 表格 文本 输出",
+    "fin": "list[list[str]]",
+    "fout": "str",
+    "probe": "[['地区', '金额'], ['东', '10']]",
+    "code": "def to_markdown(rows: list[list[str]]) -> str:\n    return \"\\n\".join(\"| \" + \" | \".join(r) + \" |\" for r in rows)\n"
+  }
+]

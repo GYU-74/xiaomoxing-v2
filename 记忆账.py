@@ -1,0 +1,306 @@
+# -*- coding: utf-8 -*-
+"""记忆账（判据 CF）：一条事件流 → 一份账 → 多个视图。
+
+账本体 = 一式断言账 `W`（沿用 16 律：入流·共积·压算·睡判·混自·荒诞·仲裁·锚固·
+印证·晋升·修剪·复位），由 `引擎门面.一式会话` 承载。本模块只做四件事：
+
+  入流(文, 源, 权, 维)  唯一写入口：追加日志 + 推进一拍（共积当场把 学习率×权 加进 W）
+  读W(文)               唯一读入口：从 W 与活断言现算 权/对/印证/源/态/拍
+  联想(文)              关联视图：按 共享分子对条数 → 最强对权 → 拍号 逐维占优，不合成总分
+  注册视图(名, 取数)     把 句权 / mem_react / 证据边 这类读者挂成视图，只读不写重要性
+
+不设权的上下限：入多少就记多少，不夹到 20–3000，也不设上限常数；权只由既有律条
+（睡窗衰、印证、晋升、修剪）改变。日志 `记忆账.jsonl` 是可读的唯一正本，起机逐行
+重放即可把 W 重建出来——所以删掉任一视图，账仍自洽。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+
+# 关联视图的条目上限：只是视图，删掉不影响账；超出按拍号先进先出
+联想条目上限 = 20000
+# 每写这么多行入流落一次快照：起机只需重放尾段（快照仍是同一份账，不是第二份）
+快照每 = 500
+
+
+def sha16(文):
+    return hashlib.sha256(str(文 or "").encode("utf-8")).hexdigest()[:16]
+
+
+def 自动题(文):
+    """一条文本一个题：同一句重复入流落进同一题，印证才有处可加。"""
+    return "文:" + sha16(文)[:12]
+
+
+class 记忆账:
+    """一份账的读写门面。所有公开方法都持本模块的锁，可被多线程共用。"""
+
+    def __init__(self, data_dir, 日志名="记忆账.jsonl"):
+        import 引擎门面
+        self.根 = os.path.join(os.path.realpath(data_dir), "场域编程")
+        os.makedirs(self.根, exist_ok=True)
+        self.日志 = os.path.join(self.根, 日志名)
+        self._锁 = threading.RLock()
+        self.一式 = 引擎门面.一式会话(课程=False, 压缩影子账=True)
+        self.宿主 = self.一式.eng
+        self.索引 = {}          # 文 → {次数, 拍, 时, 源, 对}（视图；丢了只少联想线索）
+        self.视图表 = {}
+        self.入流总数 = 0
+        self.已写行数 = 0
+        self.重放行数 = 0
+        self.快照 = os.path.join(self.根, "记忆账快照.json")
+        self._重放()
+
+    # ---------- 起机重放 ----------
+    def _重放(self):
+        """账用快照+尾段重放；联想视图另扫一遍日志（只解析不比权，快）。"""
+        总行 = 0
+        if os.path.isfile(self.日志):
+            with open(self.日志, encoding="utf-8") as f:
+                总行 = sum(1 for 行 in f if 行.strip())
+        起 = 0
+        if 总行 and os.path.isfile(self.快照):
+            try:
+                with open(self.快照, encoding="utf-8") as f:
+                    s = json.load(f)
+                if 0 <= int(s.get("日志行数", -1)) <= 总行:
+                    self._恢复(s)
+                    起 = int(s["日志行数"])
+            except Exception:
+                起 = 0                       # 快照坏了就当没快照，宁可慢也不带病
+        if 起 == 0:
+            self.入流总数 = 0
+        self._重放到尾(起)
+        self._建索引()                        # 联想是视图：只留最近 联想条目上限 条，不影响账
+        self.已写行数 = 总行
+
+    def _重放到尾(self, 起=0):
+        if not os.path.isfile(self.日志):
+            return
+        with open(self.日志, encoding="utf-8") as f:
+            for i, 行 in enumerate(f):
+                if i < 起:
+                    continue
+                行 = 行.strip()
+                if not 行:
+                    continue
+                try:
+                    d = json.loads(行)
+                    self._一拍(d)
+                except Exception:
+                    continue
+                self.入流总数 += 1
+                self.重放行数 += 1
+
+    def _建索引(self):
+        """扫日志重建联想视图（只读文本、拍、源；不算权，不进账）。"""
+        self.索引 = {}
+        if not os.path.isfile(self.日志):
+            return
+        with open(self.日志, encoding="utf-8") as f:
+            for 行 in f:
+                行 = 行.strip()
+                if not 行:
+                    continue
+                try:
+                    d = json.loads(行)
+                except Exception:
+                    continue
+                self._记索引(d, 计总数=False)
+
+    def _恢复(self, s):
+        """从快照还原 W/缓/机：这是账的快照，不是另一份账（判据 CF1）。"""
+        mod = self.一式.mod
+        宿 = self.宿主
+        for k in ("拍", "睡", "轮"):
+            宿.机.__setattr__(k, int((s.get("机") or {}).get(k, 0)))
+        宿.S = float(s.get("S", 0.0))
+        宿.混册 = set(s.get("混册") or [])
+        self.入流总数 = int(s.get("入流数", 0))
+        for row in s.get("缓") or []:
+            a = 宿.造断言(**row)
+            宿.缓.append(a)
+            宿.入账(a)
+        宿.重排()
+        for k, v in (s.get("W") or {}).items():
+            盒 = mod.权盒(宿)
+            盒.v = float(v)
+            宿.W[k] = mod.Dot({"权": 盒})
+
+    def _写快照(self):
+        """每写若干行落一次快照；账太大就不写（宁慢不炸），起机回落到全量重放。"""
+        宿 = self.宿主
+        W = 宿.W
+        if len(W) > 500000:
+            return
+        缓 = [{k: getattr(a, k) for k in ("文", "题", "极", "源", "权", "生",
+                                          "印证", "态", "合自", "判")}
+              for a in 宿.缓]
+        obj = {"日志行数": self.已写行数,
+               "机": {"拍": 宿.机.拍, "睡": 宿.机.睡, "轮": 宿.机.轮},
+               "S": float(宿.S), "混册": sorted(宿.混册), "入流数": self.入流总数,
+               "缓": 缓, "W": {k: float(v.权) for k, v in W.items()}}
+        tmp = self.快照 + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+            f.flush()
+        os.replace(tmp, self.快照)
+
+    def _一拍(self, d):
+        """推进一拍：入流律把断言放进缓，共积律把 学习率×权 当场加进 W。"""
+        文 = str(d.get("文") or "")
+        if not 文.strip():
+            return None
+        self.一式.外部拍([{
+            "文": 文,
+            "题": str(d.get("题") or 自动题(文)),
+            "极": 1 if int(d.get("极", 1) or 1) >= 0 else -1,
+            "源": str(d.get("源") or "真人"),
+            "权": float(d.get("权", 1.0)),
+        }])
+        return {"拍": int(self.宿主.机.拍)}
+
+    def _记索引(self, 行, 计总数=True):
+        文 = str(行.get("文") or "")
+        if not 文.strip():
+            return
+        旧 = self.索引.get(文)
+        对 = set(self.宿主.对(文))
+        分 = set(self.宿主.分子(文))
+        if 旧 is None:
+            self.索引[文] = {"次数": 1, "拍": int(行.get("拍") or 0),
+                             "时": int(行.get("时") or 0),
+                             "源": str(行.get("源") or ""), "对": 对, "分": 分}
+        else:
+            旧.update({"次数": 旧.get("次数", 0) + 1, "拍": int(行.get("拍") or 旧.get("拍", 0)),
+                       "时": int(行.get("时") or 旧.get("时", 0)),
+                       "源": str(行.get("源") or 旧.get("源", "")), "对": 对, "分": 分})
+        if len(self.索引) > 联想条目上限:
+            最旧 = sorted(self.索引, key=lambda k: self.索引[k].get("拍", 0))
+            for k in 最旧[:len(self.索引) - 联想条目上限]:
+                self.索引.pop(k, None)
+        if 计总数:
+            self.入流总数 += 1
+
+    # ---------- 唯一写入口 ----------
+    def 入流(self, 文, 源="真人", 权=1.0, 维=None, 题=None, 极=1, 记=True):
+        """一条事件进账。权原样进，不做上下限截断。"""
+        文 = str(文 or "")
+        if not 文.strip():
+            raise ValueError("入流文本不能为空")
+        行 = {"文": 文, "题": str(题 or 自动题(文)), "极": int(极),
+              "源": str(源), "权": float(权), "维": 维, "时": int(time.time())}
+        with self._锁:
+            r = self._一拍(行)
+            行["拍"] = r["拍"] if r else int(self.宿主.机.拍)
+            if 记:
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()   # 只 flush 到 OS：训练每拍一条，逐条 fsync 会把训练拖慢
+                self.已写行数 += 1
+            self._记索引(行)
+            if 记 and self.已写行数 % 快照每 == 0:
+                self._写快照()      # 快照的 日志行数/入流数 与已写入的行严格对齐
+            return dict(行)
+
+    def 入流批量(self, 文表, 源="榜样", 权=1.0, 维=None):
+        """一次进多条（训练一片一拍一条），返回真正入账的条数。"""
+        n = 0
+        for 文 in 文表 or []:
+            try:
+                self.入流(文, 源=源, 权=权, 维=维)
+                n += 1
+            except ValueError:
+                continue
+        return n
+
+    # ---------- 唯一读入口 ----------
+    def 读W(self, 文):
+        """该文本在这份账里的地位：权=它在 W 里所有分子对的权和（不截断）。"""
+        文 = str(文 or "")
+        with self._锁:
+            W = self.宿主.W
+            对 = self.宿主.对(文)
+            权 = 0.0
+            数 = 0
+            最强 = 0.0
+            for k in 对:
+                if k not in W:          # 只读不建：查账不许顺手造键
+                    continue
+                v = float(W[k].权)
+                权 += v
+                数 += 1
+                if abs(v) > abs(最强):
+                    最强 = v
+            活 = [a for a in self.宿主.缓 if a.文 == 文]
+            印 = self.索引.get(文) or {}
+            末 = 活[-1] if 活 else None   # 同句多次入流：以最末一条断言语为准（两源只叠拍序，不覆盖账）
+        return {"文": 文, "sha16": sha16(文),
+                "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
+                "在册": bool(活),
+                "态": 末.态 if 末 else "未入流",
+                "源": 末.源 if 末 else (印.get("源") or ""),
+                "印证": max([int(a.印证) for a in 活], default=0),
+                "拍": 末.生 if 末 else 印.get("拍"),
+                "入流次数": 印.get("次数", 0),
+                "最近入流": ({"拍": 印.get("拍"), "时": 印.get("时"),
+                              "源": 印.get("源")} if 印 else None)}
+
+    def 读W批量(self, 文表):
+        return [self.读W(t) for t in (文表 or [])]
+
+    # ---------- 关联视图（联想记忆） ----------
+    def 联想(self, 文, top=3):
+        """共享分子对条数 → 共享分子数 → 最强对权 → 拍号 逐维占优，不合成总分。"""
+        文 = str(文 or "")
+        问对 = set(self.宿主.对(文))
+        问分 = set(self.宿主.分子(文))
+        if not 问对 and not 问分:
+            return []
+        出 = []
+        with self._锁:
+            W = self.宿主.W
+            for 他, d in self.索引.items():
+                if 他 == 文:
+                    continue
+                共 = 问对 & (d.get("对") or set())
+                共分 = 问分 & (d.get("分") or set())
+                if not 共 and len(共分) < 2:      # 只共一个分子不算联想，避免满库噪声
+                    continue
+                强 = max((abs(float(W[k].权)) for k in 共 if k in W), default=0.0)
+                出.append((len(共), len(共分), 强, int(d.get("拍", 0)), 他, d.get("源", "")))
+        出.sort(key=lambda x: (-x[0], -x[1], -x[2], -x[3]))
+        return [{"文": x[4], "共享对": x[0], "共享分子": x[1], "最强对权": round(x[2], 6),
+                 "拍": x[3], "源": x[5]} for x in 出[:max(1, int(top))]]
+
+    # ---------- 视图挂载（只读） ----------
+    def 注册视图(self, 名, 取数, 说明=""):
+        self.视图表[名] = {"取数": 取数, "说明": 说明}
+        return 名
+
+    def 视图(self, 名, *a, **k):
+        d = self.视图表.get(名)
+        if not d:
+            raise KeyError("没注册这个视图：%s" % 名)
+        return d["取数"](*a, **k)
+
+    def 视图表_说明(self):
+        return {k: v.get("说明", "") for k, v in self.视图表.items()}
+
+    # ---------- 状态 ----------
+    def 状态(self):
+        with self._锁:
+            return {"拍": int(self.宿主.机.拍),
+                    "睡": int(self.宿主.机.睡),
+                    "轮": int(self.宿主.机.轮),
+                    "S": round(float(self.宿主.S), 3),
+                    "入流数": self.入流总数,
+                    "在册断言": len(self.宿主.缓),
+                    "W对数": len(self.宿主.W),
+                    "重放行数": self.重放行数,
+                    "日志": self.日志,
+                    "视图": sorted(self.视图表)}

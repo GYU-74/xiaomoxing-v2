@@ -1,0 +1,121 @@
+[
+ {
+  "path": "榜样原件/微信图片_20261126214539_1_2.jpg",
+  "bytes": 217486,
+  "sha256": "7f0e7e6237623e30568c638e2cf81051b074e5e1e5e406d81b018e54db2b6958",
+  "sha16": "7f0e7e6237623e30",
+  "modality": "图"
+ },
+ {
+  "path": "榜样原件/微信图片_20261126214540_2_2.jpg",
+  "bytes": 280189,
+  "sha256": "3778eeb510093a646ef9aea2e84f527b9fb02c6c8e202cca4514b861da8073f3",
+  "sha16": "3778eeb510093a64",
+  "modality": "图"
+ },
+ {
+  "path": "榜样原件/微信图片_20261126214541_3_2.jpg",
+  "bytes": 75806,
+  "sha256": "f144f2d36fa06106d696e667ace4ef0169c58aa59f265ff8c6dd9b7d60112309",
+  "sha16": "f144f2d36fa06106",
+  "modality": "图"
+ },
+ {
+  "path": "榜样原件/A13_0.wav",
+  "bytes": 231596,
+  "sha256": "edcf0f9ebce32552921466e68904d0ac46c27626739ed68e080deedfa55b183e",
+  "sha16": "edcf0f9ebce32552",
+  "modality": "声"
+ },
+ {
+  "path": "榜样原件/A13_1.wav",
+  "bytes": 262700,
+  "sha256": "6f6b877416f45f16397403ebe1d771b3f2e83d9f92bfaff1ccd2ceb440ff3c65",
+  "sha16": "6f6b877416f45f16",
+  "modality": "声"
+ },
+ {
+  "path": "榜样原件/A13_10.wav",
+  "bytes": 252332,
+  "sha256": "3d997fb414ed326ba7a4cc208dd4abc52c1eed3fe19647b3717d36c73d5ab6dc",
+  "sha16": "3d997fb414ed326b",
+  "modality": "声"
+ },
+ {
+  "path": "榜样原件/notes_r85_五门课本_20261128.md",
+  "bytes": 3183,
+  "sha256": "920efa902a8a3cd50c63d27f51b1c29404205fc47b615d6281eda8d6d759c472",
+  "sha16": "920efa902a8a3cd5",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/课本_01_基础语言.md",
+  "bytes": 961,
+  "sha256": "580a72a4e736371b4fb7bee5cf8b9ebf6d58f2f0a05d4769a291dee6858f541f",
+  "sha16": "580a72a4e736371b",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/课本_02_数学.md",
+  "bytes": 989,
+  "sha256": "19f53daf075f8ecd9148fea61c65bf49cf8ae81cda3062eb85a4a70484015b25",
+  "sha16": "19f53daf075f8ecd",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/课本_03_体育.md",
+  "bytes": 731,
+  "sha256": "309d866fb974789e80295b890534cc7d943358dc98cb964ce9bc5bff8e8f86ab",
+  "sha16": "309d866fb974789e",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/课本_04_生物.md",
+  "bytes": 976,
+  "sha256": "470fbc08e6e47de04acfb3328bb5663edef7ff1590b16a198f8bc9bd0026e01a",
+  "sha16": "470fbc08e6e47de0",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/课本_05_编程.md",
+  "bytes": 856,
+  "sha256": "f70e2946d9b4fb963ad92fdf87aca30e90a11e22c32e8ecac1ff6bf645000e64",
+  "sha16": "f70e2946d9b4fb96",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/网页_f3872e7c_Example_Domain.md",
+  "bytes": 226,
+  "sha256": "f3872e7cebb6b9382a9c166154b7a10e012ceb52cc778f78a23c1df30dd8d02b",
+  "sha16": "f3872e7cebb6b938",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/分层写作教材_v1_1_20261214.html",
+  "bytes": 78799,
+  "sha256": "b1281c275cfb871bc7ad6b573e9929b1084887f9992173b5be52ea615e789e5e",
+  "sha16": "b1281c275cfb871b",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/系统分层与指令构建教材_v1_1_20261214.html",
+  "bytes": 175553,
+  "sha256": "fbaed77b70dd812e15798a922d5b271640248764289709ba43da5ff9d8389b00",
+  "sha16": "fbaed77b70dd812e",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/中英效率对比_12-13.md",
+  "bytes": 7035,
+  "sha256": "f791321ab7c9190f9109e9a9242e035f2ea379b51a1b2e8b32e75eef37eb546c",
+  "sha16": "f791321ab7c9190f",
+  "modality": "文"
+ },
+ {
+  "path": "榜样原件/莫未央.txt",
+  "bytes": 312118,
+  "sha256": "66b0ea4f3540b8fc50256d7b695031a06628fa47d063cd129bfcc32cf574d57d",
+  "sha16": "66b0ea4f3540b8fc",
+  "modality": "文"
+ }
+]

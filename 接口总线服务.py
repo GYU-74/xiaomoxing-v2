@@ -1,0 +1,1590 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""接口总线服务 · 小模型·本地版 v2 —— 分子链检索内核
+三标尺判决版：苹果流畅 / 微信便利 / 安卓开放
+──────────────────────────────────────────────────────
+路由表（RESTful）：
+
+  读路由（GET / POST 均可，无锁，无鉴权）：
+    /状态       → 当前模型摘要
+    /场域编程   → 场域备忘、动作、权重、真实睡窗与归纳状态
+    /细胞       → 细胞全量
+    /记忆       → 记忆库条（胞=数字过滤，limit ≤5000）
+    /借阅       → 借阅证
+    /知识库     → 分子链层目录
+    /权限       → 当前抓取权限
+    /拍         → 推进 n 拍（带 LOCK）
+    /产物       → 产物列表（since=序）
+    /家档账     → 家档账面表
+    /家档片     → 家档账面切片
+    /运行列表   → 历史运行目录
+    /日志       → 指定运行的逐拍账
+    /音符       → 指定运行的音符
+
+  写路由（必须 POST，全局 LOCK 保护）：
+    /新跑           → 新建会话（锁内）
+    /场域编程       → 组合验证或推进真实睡窗（敏感：需令牌，锁内）
+    /存档           → 断点存档（锁内）
+    /读档           → 读取断点（锁内）
+    /落盘           → 落盘成档（锁内）
+    /重载           → 重载榜样清单
+    /对话           → 分子链检索（可 SSE 流式）
+    /对话/流式      → SSE 逐句流出
+    /投喂           → 加知识进库（敏感：需令牌）
+    /工具/抓取      → 外部抓取（敏感：需令牌）
+    /权限           → 写权限（敏感：需令牌）
+
+  鉴权：敏感路由（场域编程/投喂/抓取/权限/读档/配置）只认 Authorization: Bearer <令牌>
+        body 或 URL 带令牌一律拒；无令牌的起机直接拒起
+  CORS：白名单 * 本地回环 + 配置文件里的 允许跨域 列表
+  并发：LOCK 是 threading.RLock，所有写路由必须包在 `with LOCK:` 里
+  流式：/对话/流式 返回 text/event-stream，每句一条 event
+──────────────────────────────────────────────────────
+"""
+import sys, os, json, time, gzip, glob, re, threading, statistics, hashlib, urllib.request, urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs, unquote
+import importlib.util
+
+# Windows 便携版可能把 stdout/stderr 重定向到日志文件，Python 仍使用 GBK。
+# 启动横幅里的 ✅/❌ 曾因此抛 UnicodeEncodeError，导致 HTTP 服务尚未监听就退出。
+# 只替换无法编码的日志字符，不改变业务数据、JSON 或文件读写的 UTF-8 口径。
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is None:
+        continue
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError, OSError):
+        pass
+
+# ======== 路径常量 ========
+# RES 存放随包源式/检索器；DATA 存放可写清单、材料、索引、配置和产物。
+import runtime_paths
+RES = runtime_paths.resource_dir()
+DATA = runtime_paths.ensure_data_files()
+MANIFEST_PATH = os.path.join(DATA, "04_榜样输入清单.json")
+MOL_TXT = os.path.join(RES, "01_细胞源式主件.txt")
+ENV_TXT = os.path.join(RES, "02_环境源式主件.txt")
+PUMP_JSON = os.path.join(RES, "03_事件泵源式.txt")
+ZHOU = os.path.join(RES, "05_宿主解释器.py")  # 周式宿主
+WORKSPACE = os.path.abspath(os.path.join(DATA, "工作区.json"))
+CONFIG_PATH = os.path.join(DATA, "总线配置.json")
+DAY_LIMIT_PATH = os.path.join(DATA, "输出", "日限.json")  # 落盘！
+AUDIT_PATH = os.path.join(DATA, "输出", "_审计.jsonl")   # 鉴权审计落盘
+def _find_web_root():
+    explicit = os.environ.get("BUS_WEB_ROOT")
+    if explicit is not None:
+        return "" if explicit in ("", "0", "off") else explicit
+    candidates = [os.path.join(RES, "浏览器前端"),
+                  os.path.join(DATA, "浏览器前端"),
+                  os.path.abspath(os.path.join(RES, "..", "..", "浏览器前端")),
+                  os.path.abspath(os.path.join(RES, "..", "浏览器前端"))]
+    return next((p for p in candidates if os.path.isfile(os.path.join(p, "index_v2.html"))), "")
+
+WEB_ROOT = _find_web_root()  # 同源托管训练页；只发固定 HTML，不列目录
+
+# ======== 配置 ========
+# 口岸默认：默认拒入（一卡三态·口岸白名单合并制 V1.1）
+# 放行 = localhost + 配置里显式列的；其余默认缺口
+def load_config():
+    cfg = {"允许跨域": ["http://127.0.0.1", "http://localhost"], "令牌": "", "日限默认": 5,
+           "已签卡": [],
+           "环境自检测": {"放行": ["读", "写", "问", "说", "时钟"], "考察": [], "缺口": []}}
+    if os.path.isfile(CONFIG_PATH):
+        try: cfg.update(json.load(open(CONFIG_PATH, encoding="utf-8")))
+        except Exception: pass
+    # 口岸白名单里的 "https://*" 等通配不自动放行——器不自动签发
+    return cfg
+def save_config(cfg):
+    json.dump(cfg, open(CONFIG_PATH, "w", encoding="utf-8"),
+              ensure_ascii=False, indent=2)
+
+# ======== 日限落盘 ========
+def load_day_limit():
+    if not os.path.isfile(DAY_LIMIT_PATH):
+        return {}
+    try: return json.load(open(DAY_LIMIT_PATH, encoding="utf-8"))
+    except Exception: return {}
+def save_day_limit(rec):
+    os.makedirs(os.path.dirname(DAY_LIMIT_PATH), exist_ok=True)
+    json.dump(rec, open(DAY_LIMIT_PATH, "w", encoding="utf-8"),
+              ensure_ascii=False, indent=2)
+
+# ======== 全局锁 & 状态 ========
+LOCK = threading.RLock()            # 写路由统一保护
+TRAIN_LOCK = threading.Lock()       # 训练互斥：一次只跑一个训练，但分片让出 LOCK 给对话
+ART_LOCK = threading.Lock()
+SIM = None                          # 当前模型（细胞仿真）
+ENGINE = {"mode": "cell", "yishi": None, "coding": None}  # 引擎合流与场域编程会话
+RECS = []                           # 自上次落盘以来的逐拍账
+LAST_REC = None                     # 当前会话最后一拍；落盘/读档不清，供状态指标回读
+CURRENT_RUN = None                  # 当前会话追加落盘的运行目录名
+MANIFEST = []                       # 榜样清单（分子链检索的文档源）
+ARTIFACTS = []                      # 产物队列（家档/存档）
+_ART_SEQ = 0
+# 域→今日抓取数（落盘！重启不丢）
+_DOMAIN_HIT = load_day_limit()       # {"date":"2026-11-30", "example.com":3, ...}
+_AUTH = {"写": 1, "可调": 1, "域": "example.com", "日限": 5}
+
+# ======== 鉴权审计（落盘·jsonl）========
+def _审计(结果, 路由, 来源="?", 备注=""):
+    """罪六·审计：每次敏感路由鉴权通过/拒绝，落盘一行。"""
+    try:
+        os.makedirs(os.path.dirname(AUDIT_PATH), exist_ok=True)
+        row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "路由": 路由,
+               "来源": 来源, "结果": 结果, "备注": 备注}
+        with open(AUDIT_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception: pass
+def _读审计(limit=200):
+    try:
+        if not os.path.isfile(AUDIT_PATH): return []
+        rows = []
+        with open(AUDIT_PATH, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    try: rows.append(json.loads(line))
+                    except Exception: pass
+        return rows[-limit:]
+    except Exception: return []
+
+# ======== 宿主加载 ========
+spec = importlib.util.spec_from_file_location("host", ZHOU)
+host = importlib.util.module_from_spec(spec); spec.loader.exec_module(host)
+# 宿主的细胞/环境源式仍按 BASE=RES 读取，仅榜样清单/原件使用 DATA_BASE。
+host.DATA_BASE = DATA
+
+# ======== 分子链检索（条件加载） ========
+_MR = None
+def _load_mr():
+    global _MR
+    if _MR is None:
+        spec = importlib.util.spec_from_file_location(
+            "mr", os.path.join(RES, "分子链检索.py"))
+        _MR = importlib.util.module_from_spec(spec); spec.loader.exec_module(_MR)
+    return _MR
+
+# ======== 分子账（条件加载） ========
+_分子账 = None
+def _载分子账():
+    global _分子账
+    if _分子账 is None:
+        spec = importlib.util.spec_from_file_location(
+            "分子账", os.path.join(RES, "分子账.py"))
+        _分子账 = importlib.util.module_from_spec(spec); spec.loader.exec_module(_分子账)
+    return _分子账
+
+# ======== 榜样清单 & 分子链库 ========
+def reload_manifest():
+    """只读载入文件登记清单；损坏时保留错误，不能静默当成空榜覆盖原档。"""
+    global MANIFEST
+    with open(MANIFEST_PATH, encoding="utf-8") as f:
+        rows = json.load(f)
+    if not isinstance(rows, list) or any(not isinstance(x, dict) for x in rows):
+        raise ValueError("04_榜样输入清单.json 必须是对象数组")
+    MANIFEST = rows
+    return MANIFEST
+
+def 家档账径():
+    for d in sorted(glob.glob(os.path.join(DATA, "输出", "*"))):
+        面表 = os.path.join(d, "家档.mzk")
+        if os.path.isfile(面表): return 面表
+    return os.path.join(DATA, "输出", "家档.mzk")
+
+def knowledge_index():
+    """分子链层目录（读目录，不加锁）"""
+    try:
+        mr = _load_mr()
+        目录 = mr.读层目录(os.path.join(DATA, "分子链库"))
+        return {"层": 目录, "主题": MANIFEST[:10]}
+    except Exception as e:
+        return {"层": [], "主题": MANIFEST[:5], "错误": str(e)}
+
+# ======== 记忆账（判据 CF：一条流 · 一份账 · 多个视图）========
+_账 = None
+账_锁 = threading.Lock()
+
+
+def _记账():
+    """懒加载唯一账本；训练与对话共用同一个实例（同一条事件流）。"""
+    global _账
+    if _账 is None:
+        with 账_锁:
+            if _账 is None:
+                spec = importlib.util.spec_from_file_location(
+                    "记忆账", os.path.join(RES, "记忆账.py"))
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                _账 = mod.记忆账(DATA)
+    return _账
+
+
+def _账入流(文表, 源="榜样", 权=1.0):
+    """把一片事件的文本并进同一份账；账不可用时就地返回 0，不拖垮训练。"""
+    try:
+        账 = _记账()
+    except Exception:
+        return 0
+    return 账.入流批量(文表, 源=源, 权=权)
+
+
+def _余弦(a, b):
+    """特征哈希向量余弦（判据 CF：向量搜索作并列维，不合成总分）。"""
+    try:
+        import 场域编程
+        va, vb = 场域编程._向量(a), 场域编程._向量(b)   # 已 L2 归一，点积即余弦
+        return round(sum(x * y for x, y in zip(va, vb)), 4)
+    except Exception:
+        return 0.0
+
+
+# ======== 前台并列权（判据 CE）========
+记忆权维序 = ("证据", "情境", "经验", "工作", "锚")
+工作权维序 = ("词面", "外部", "激发", "结果")
+
+
+def _并列层(工作权, 记忆权):
+    """不等式占优：数支持维与冲突维的个数，不合成加权总分。"""
+    支持 = sum(1 for k in 工作权维序 if float(工作权.get(k, 0) or 0) > 0)
+    支持 += sum(1 for k in 记忆权维序 if int(记忆权.get(k, 0) or 0) > 0)
+    冲突 = sum(1 for k in 记忆权维序 if int(记忆权.get(k, 0) or 0) < 0)
+    return {"支持": 支持, "冲突": 冲突, "占优": 支持 - 冲突}
+
+
+def 并列权_语料(问, 句):
+    """语料句的并列权：工作权是当前事件的词面/外部/激发/结果，记忆权五维如实沉默。
+
+    分子链库的句子没有证据边，所以记忆权五维全为 0（未登记），不编造数字。
+    """
+    try:
+        分 = set(_load_mr().切分子(问))
+        句分 = set(_load_mr().切分子(句))
+    except Exception:
+        分, 句分 = set(), set()
+    词面 = round(len(分 & 句分) / float(max(1, len(分))), 4)
+    工作权 = {"词面": 词面, "外部": 0.0, "激发": 1 if 词面 > 0 else 0, "结果": 0}
+    记忆权 = {k: 0 for k in 记忆权维序}
+    return {"工作权": 工作权, "记忆权": 记忆权, "记忆态": "未登记",
+            "并列层": _并列层(工作权, 记忆权),
+            "说明": "语料句无证据边，记忆权五维沉默"}
+
+
+def 片段并列出证(text, top=5):
+    """片段级并列出证：真实记忆权五维（证据边现算）+ 工作权多维。
+
+    场域会话不可用时返回空表与说明，不报错、不编造。
+    """
+    try:
+        code = ENGINE.get("coding")
+        if code is None:
+            import 场域编程
+            with LOCK:
+                if ENGINE.get("coding") is None:
+                    ENGINE["coding"] = 场域编程.场域编程会话(DATA)
+                code = ENGINE["coding"]
+        with LOCK:
+            code.exp.DB = code.db_path
+            pool = code.exp.frag(含码=False)
+            if not pool:
+                return [], "暂无已登记片段"
+            rows = code._内部候选(pool, text)
+    except Exception as e:
+        return [], "片段出证不可用：%s" % e
+    out = []
+    for r in rows[:top]:
+        工作权 = dict(r.get("工作权") or {})
+        记忆权 = {k: int((r.get("记忆权") or {}).get(k, 0)) for k in 记忆权维序}
+        out.append({"id": r.get("id"), "名称": r.get("名称"),
+                    "工作权": 工作权, "记忆权": 记忆权,
+                    "记忆态": r.get("记忆态"), "相关度": r.get("相关度"),
+                    "并列层": _并列层(工作权, 记忆权)})
+    return out, ""
+
+
+# ======== 对话（分子链检索） ========
+def chat_query(text, 临时材料=None):
+    """整包返回：查分子链库 → 给前 3 句；网页材料只参与本轮临时检索。"""
+    text = str(text or "")
+    临时材料 = 临时材料 if isinstance(临时材料, list) else []
+    if not text.strip() and not 临时材料:
+        return {"答": "…", "命": [], "层": []}, 200
+    try:
+        mr = _load_mr()
+        网页命中 = []
+        if 临时材料:
+            网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)
+        命中 = []
+        层 = []
+        if text.strip():
+            # 多取候选再按并列层重排（判据 CE4），同层用分子链原分兜底
+            r = mr.天花板检索(text.strip(), os.path.join(DATA, "分子链库"), top=9)
+            命中 = r.get("命中", [])
+            层 = r.get("层", [])
+        for h in 命中:
+            h["并列权"] = 并列权_语料(text, h.get("句", ""))
+        # 判据 CF（CE4 主序不变）：提问入流→读W 出证；向量/账权只作后续并列维
+        账 = None
+        问W = {}
+        联想 = []
+        账状态 = {}
+        if text.strip():
+            try:
+                账 = _记账()
+                行 = 账.入流(text.strip(), 源="真人", 权=1.0)   # 提问即入流，同一条流
+                问W = 账.读W(text.strip())                     # 入流后读W：当场看到本拍共积
+                问W["本次入流"] = {"拍": 行["拍"], "权": 行["权"], "时": 行["时"]}
+                联想 = 账.联想(text.strip(), top=2)
+                账状态 = 账.状态()
+                账状态.pop("日志", None)
+            except Exception as e:
+                账 = None
+                问W = {"错误": "%s: %s" % (type(e).__name__, e)}
+        命中 = [dict(h, 向量=(_余弦(text, h.get("句", "")) if text.strip() else 0.0),
+                     账=(账.读W(h.get("句", "")) if 账 else {}))
+                for h in 命中]
+        命中.sort(key=lambda h: (-int(h.get("分") or 0),
+                                 -h["并列权"]["工作权"]["词面"],
+                                 -h["并列权"]["工作权"]["外部"],
+                                 -h["并列权"]["工作权"]["激发"],
+                                 -h["并列权"]["工作权"]["结果"],
+                                 -float(h.get("向量") or 0),
+                                 -float((h.get("账") or {}).get("权") or 0)))
+        命中 = 命中[:3]
+        for h in 网页命中:
+            h["并列权"] = 并列权_语料(text, h.get("句", ""))
+        if 网页命中:
+            答 = "\n".join("【本轮网页材料】" + h["句"] for h in 网页命中)
+            if 命中:
+                答 += "\n【已入库线索】" + "；".join(h["句"] for h in 命中)
+        elif 命中:
+            答 = "；".join(h["句"] for h in 命中)
+        else:
+            答 = "没学到相关的…"
+        片段, 片段说明 = 片段并列出证(text) if text.strip() else ([], "")
+        return {"答": 答,
+                "命": 网页命中 + 命中,
+                "网页命中": 网页命中,
+                "知识命中": 命中,
+                "临时材料数": len(临时材料),
+                "片段并列出证": 片段,
+                "片段出证说明": 片段说明,
+                "并列权维": {"记忆权": list(记忆权维序), "工作权": list(工作权维序)},
+                "账": 问W,
+                "联想": 联想,
+                "账状态": 账状态,
+                "层": 层}, 200
+    except FileNotFoundError:
+        return {"答": "分子链库还没建，先跑 知识库填充.py --build",
+                "命": [], "层": []}, 400
+    except Exception as e:
+        return {"答": f"检索器出错：{e}", "命": [], "层": []}, 500
+
+def knowledge_query(text, top=4):
+    """供群聊外部成员共享的只读知识检索；只返回非零分子命中。
+
+    天花板检索在低匹配时会给近似/高权占位以维持本地对话体验；这些不能冒充
+    教材证据外发，因此这里过滤 近似 与 分<=0，也不返回细胞状态或群聊记录。
+    """
+    text = str(text or "").strip()
+    if not text:
+        return {"命中": [], "检索态": "空问题", "近似数": 0, "库": "分子链库"}, 200
+    try:
+        top = max(1, min(8, int(top or 4)))
+        mr = _load_mr()
+        # 多取一些候选，避免前 top 名被近似/占位占据后没有可靠命中可过滤。
+        search_top = min(24, max(8, top * 3))
+        r = mr.天花板检索(text[:6000], os.path.join(DATA, "分子链库"), top=search_top)
+        raw = r.get("命中", []) or []
+        exact = [h for h in raw if not h.get("近似") and int(h.get("分", 0) or 0) > 0]
+        return {"命中": exact[:top],
+                "检索态": r.get("态", ""),
+                "近似数": len(raw) - len(exact),
+                "库": "分子链库",
+                "每轮上限": top}, 200
+    except FileNotFoundError:
+        return {"错误": "分子链库还没建", "命中": []}, 400
+    except Exception as e:
+        return {"错误": f"知识检索失败：{e}", "命中": []}, 500
+
+
+def chat_stream(text):
+    """SSE 流式：逐句 yield，前端可以逐句渲染"""
+    r, code = chat_query(text)
+    for h in r.get("命", []) or []:
+        yield h["句"]
+    if not r.get("命"):
+        yield r["答"]
+
+# ======== 权限 & 抓取 ========
+def load_auth(): return dict(_AUTH)
+def save_auth(域=None, 日限=None, 可调=None, 写=None):
+    global _AUTH
+    if 域 is not None: _AUTH["域"] = 域
+    if 日限 is not None: _AUTH["日限"] = 日限
+    if 可调 is not None: _AUTH["可调"] = 可调
+    if 写 is not None: _AUTH["写"] = 写
+    return dict(_AUTH)
+
+def _今日(): return time.strftime("%Y-%m-%d")
+def _域白名单():
+    域 = (_AUTH.get("域") or "").strip().lower()
+    if not 域: return []
+    return [d.strip().lower() for d in 域.split(",") if d.strip()]
+
+def _还能抓(域):
+    """查落盘的日限额，超限就不能抓"""
+    今日 = _今日()
+    if _DOMAIN_HIT.get("date") != 今日:
+        _DOMAIN_HIT.clear()
+        _DOMAIN_HIT["date"] = 今日
+    if 域 not in _DOMAIN_HIT: _DOMAIN_HIT[域] = 0
+    上限 = int(_AUTH.get("日限") or 5)
+    return _DOMAIN_HIT[域] < 上限
+
+def _记抓取(域):
+    今日 = _今日()
+    if _DOMAIN_HIT.get("date") != 今日:
+        _DOMAIN_HIT.clear()
+        _DOMAIN_HIT["date"] = 今日
+    _DOMAIN_HIT[域] = _DOMAIN_HIT.get(域, 0) + 1
+    save_day_limit(_DOMAIN_HIT)  # 落盘！
+
+def tool_fetch(url):
+    """抓网页正文（标准库 urllib）。必须 _AUTH.写=1 才能用。"""
+    if _AUTH.get("写", 0) != 1:
+        return {"错误": "没开写权限，去 POST /权限 把写设为 1"}, 403
+    from urllib.parse import urlparse as _p
+    域 = (_p(url).hostname or "").lower()
+    if 域 not in _域白名单():
+        return {"错误": "不在允许域里：%s" % 域}, 403
+    if not _还能抓(域):
+        return {"错误": "今日抓取额度用完（%s 上限 %d）" % (域, _AUTH.get("日限", 5))}, 429
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "小模型v2/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read().decode("utf-8", "replace")
+        正文 = re.sub(r"<script[^>]*>.*?</script>", "", html, flags=re.S|re.I)
+        正文 = re.sub(r"<style[^>]*>.*?</style>", "", 正文, flags=re.S|re.I)
+        正文 = re.sub(r"<[^>]+>", "", 正文)
+        正文 = re.sub(r"\s+", " ", 正文).strip()[:2000]
+        _记抓取(域)
+        return {"正文": 正文, "域": 域}, 200
+    except Exception as e:
+        return {"错误": f"抓取失败：{e}", "域": 域}, 500
+
+def _load_feeder():
+    spec = importlib.util.spec_from_file_location("投喂", os.path.join(RES, "投喂.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.BASE = DATA
+    mod.MAN = os.path.join(DATA, "04_榜样输入清单.json")
+    mod.DIR = os.path.join(DATA, "榜样原件")
+    return mod
+
+def feed_files(files, forced=None):
+    """登记文件原件、重建文本检索库，并把追加的榜样挂到当前会话。
+
+    清单落盘成功后，即使索引或当前模型热重载失败，也不能伪报全部成功；
+    错误分别放进 检索库错误 / 模型错误，由界面明确展示。
+    """
+    global MANIFEST
+    feeder = _load_feeder()
+    resolved = [fp if os.path.isabs(fp) else os.path.join(DATA, fp) for fp in files]
+    r = feeder.登记(resolved, forced)
+    MANIFEST = r["清单"]
+    added, updated, skipped = r["新增"], r["更新"], r["跳过"]
+    changed_paths = set(added) | set(updated)
+    text_added = [item for item in r["条目"]
+                  if item.get("path") in changed_paths and
+                  item.get("modality") == "文" and
+                  item.get("path", "").lower().endswith((".md", ".txt", ".html", ".htm"))]
+    index_result = None
+    index_error = None
+    model_error = None
+
+    if text_added:
+        try:
+            index_result = _load_mr().建库(
+                os.path.join(DATA, "榜样原件"), os.path.join(DATA, "分子链库"))
+            if not index_result:
+                index_error = "未提取到可索引文句；请检查文本是否为空或只有标题"
+            elif index_result.get("提取错误"):
+                index_error = "；".join(
+                    "%s：%s" % (row.get("文件", "?"), row.get("错误", "?"))
+                    for row in index_result["提取错误"])
+        except Exception as e:
+            index_error = "%s: %s" % (type(e).__name__, e)
+
+    if changed_paths and SIM is not None:
+        try:
+            fresh = host.load_manifest()
+            SIM.manifest = fresh
+            SIM.manifest_d = [host.Dot(m) for m in fresh]
+            SIM._base["榜"] = SIM.manifest_d
+            SIM._base["榜数"] = len(fresh)
+        except Exception as e:
+            model_error = "%s: %s" % (type(e).__name__, e)
+
+    if not changed_paths:
+        effect = "无新增或更新；清单未改动"
+    elif index_error or model_error:
+        effect = "清单已保存，但有后续步骤失败"
+    elif text_added:
+        effect = "立即"
+    else:
+        effect = "已登记；该模态/格式不参与当前文本句索引"
+
+    notes = []
+    if index_error:
+        notes.append("文本检索库未完成重建：" + index_error)
+    elif index_result:
+        notes.append("文本检索库已重建：%d 句" % index_result.get("总句", 0))
+    if model_error:
+        notes.append("当前细胞会话热重载失败：" + model_error + "；下次新跑会重新校验文件")
+    elif changed_paths and SIM is not None:
+        notes.append("当前细胞会话的榜样榜已更新，ev 不变")
+    if changed_paths and not text_added:
+        notes.append("图片/声音或非 md/txt/html 文件只作榜样原件登记，不进入当前文本分子句索引")
+
+    return {
+        "新增": added,
+        "新增来源": r["新增来源"],
+        "更新": updated,
+        "更新来源": r["更新来源"],
+        "跳过": skipped,
+        "无效": r["无效"],
+        "清单件数": len(MANIFEST),
+        "榜数": len(MANIFEST),
+        "生效": effect,
+        "说明": "；".join(notes),
+        "检索库": index_result,
+        "检索库错误": index_error,
+        "模型错误": model_error,
+        "备份": os.path.basename(r["备份"]) if r["备份"] else None,
+        "ev": SIM.ev if SIM is not None else None,
+        # 保留旧字段，供尚未更新的调用方读取。
+        "加了": len(added),
+        "模态": forced or "自动",
+        "总条数": len(MANIFEST),
+    }
+
+# ======== 细胞仿真 ========
+def new_sim(nev):
+    """创建 SIM 实例（从宿主解释器源件加载）。"""
+    cells0 = host.load_cell_source()
+    env = host.load_env_source()
+    pump = host.load_pump_source(PUMP_JSON)
+    manifest = host.load_manifest()
+    sim = host.Sim(cells0, env, pump, manifest)
+    return sim, pump
+def _parse_tick(s):
+    """从家档 .md 逐行解一条事件（KU-MOL v0.2 格式），空段/活照实留空。"""
+    m = re.match(r"\s*V=(\d+)(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+(.*))?\s*$", s)
+    if not m: return {"拍": None}
+    return {"拍": int(m.group(1)), "段": m.group(2) or "",
+            "活": m.group(3) or "", "其他": m.group(4) or ""}
+
+def _训练账(rec):
+    if not rec: return None
+    return {"拍": rec.get("ev"),
+            "守恒_解幅峰": rec.get("solve_absmax"),
+            "自检_未解数": rec.get("unsolved_n"),
+            "触发_反应数": len(rec.get("react") or [])}
+
+def brief(sim):
+    aw = [c.w for c in sim.cells if c.alive]
+    last = LAST_REC or (RECS[-1] if RECS else {})
+    stim = last.get("stim") if isinstance(last.get("stim"), dict) else {}
+    return {"ev": sim.ev, "末活": sum(1 for c in sim.cells if c.alive),
+            "总胞": len(sim.cells),
+            "库": len(sim.mem_react), "借阅证": len(sim.borrow),
+            "权中位": round(statistics.median(aw), 4) if aw else None,
+            "当前运行": CURRENT_RUN, "未落盘拍": len(RECS),
+            "最近刺激": {"模态": stim.get("模态"), "解析": stim.get("解析"),
+                         "强": stim.get("强"), "维": stim.get("维") or {}},
+            "训练": {"拍": sim.ev,
+                     "守恒_解幅峰": last.get("solve_absmax"),
+                     "自检_未解数": last.get("unsolved_n"),
+                     "触发_反应数": len(last.get("react") or [])}}
+
+def keep(recs):
+    global LAST_REC
+    with LOCK:
+        RECS.extend(recs)
+        if recs: LAST_REC = recs[-1]
+
+def _repair_query_text(s):
+    """兼容预览/代理把百分号编码先解成 Latin-1 的查询串。
+
+    正常 UTF-8 中文无法整体编码回 Latin-1，会原样返回；只有严格还原为
+    UTF-8 且含中文时才采用修复值，避免猜测任意字节。
+    """
+    if not isinstance(s, str): return s
+    try:
+        fixed = s.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return s
+    return fixed if any("\u4e00" <= c <= "\u9fff" for c in fixed) else s
+
+def _normalize_query(q):
+    return {_repair_query_text(k): [_repair_query_text(v) for v in vals]
+            for k, vals in q.items()}
+
+def _safe_run_dir(run):
+    """运行名只允许输出目录下的单层目录；同时挡住符号链接逃逸。"""
+    if not re.fullmatch(r"[0-9A-Za-z_\u4e00-\u9fff.-]{1,128}", run or "") or ".." in run:
+        return None
+    root = os.path.realpath(os.path.join(DATA, "输出"))
+    cand = os.path.realpath(os.path.join(root, run))
+    if os.path.dirname(cand) != root or os.path.basename(cand) != run:
+        return None
+    return cand
+
+def _json_dump(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+def _read_raw_rows(run_dir):
+    """读 JSON 影子档并脱掉外层包装；CLI 的原始事件日志也兼容。"""
+    path = os.path.join(run_dir, "逐拍账.jsonl.gz")
+    rows = []
+    if os.path.isfile(path):
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip(): continue
+                row = json.loads(line)
+                rows.append(row.get("原始", row) if isinstance(row, dict) else row)
+    return rows
+
+def _restore_state(st):
+    if not isinstance(st, dict) or not isinstance(st.get("ev"), int) or "cells" not in st:
+        raise ValueError("断点内容不完整")
+    sim, pump = new_sim(st["ev"] + 1)
+    host.restore(sim, st)
+    return sim, pump
+
+def _checkpoint(sim):
+    st = host.snapshot(sim)
+    st["最近账"] = LAST_REC
+    st["当前运行"] = CURRENT_RUN
+    return st
+
+def _load_yinfu():
+    spec = importlib.util.spec_from_file_location("yinfu", os.path.join(RES, "yinfu.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+# ======== 产物 ========
+def 记产物(path):
+    global _ART_SEQ
+    with ART_LOCK:
+        _ART_SEQ += 1
+        ARTIFACTS.append({"序": _ART_SEQ, "路径": path, "时": time.strftime("%Y-%m-%d %H:%M:%S")})
+
+# ======== 家档转档 ========
+def _zhuan(run_dir):
+    """把运行输出转成家档三件套。"""
+    items = sorted(os.listdir(run_dir))
+    正本 = os.path.join(run_dir, "家档正本.md")
+    jsonl = os.path.join(run_dir, "逐拍账.jsonl.gz")
+    if not os.path.isfile(jsonl):
+        return {"正本": os.path.basename(正本)} if os.path.isfile(正本) else {}
+    lines = []
+    with gzip.open(jsonl, "rt", encoding="utf-8") as f:
+        for line in f: lines.append(json.loads(line))
+    ev = max([x.get("ev", 0) for x in lines]) if lines else 0
+    summary_path = os.path.join(run_dir, "摘要.json")
+    summary = json.load(open(summary_path, encoding="utf-8")) if os.path.isfile(summary_path) else {}
+    open(正本, "w", encoding="utf-8").write("\n".join([
+        "# 家档正本",
+        "ev=%d，细胞=%d，库=%d" % (ev, summary.get("总胞", 0), summary.get("库", 0)),
+        "",
+        "## 事件",
+        "".join("- %s\n" % json.dumps(x, ensure_ascii=False) for x in lines[:50]),
+    ]))
+    return {"正本": os.path.basename(正本)}
+
+def write_run(run_name=None):
+    """追加逐拍账，保存摘要、音符和可跨进程恢复的断点。
+
+    同一 CURRENT_RUN 且新拍紧接旧账时追加；从较旧检查点恢复后另开新目录，
+    绝不覆盖或拼接出两条不同的历史时间线。
+    """
+    if SIM is None: raise ValueError("尚未新建模型")
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    new_name = "运行_%s" % ts
+    if run_name:
+        candidate = _safe_run_dir(run_name)
+        if candidate is None: raise ValueError("当前运行名非法")
+        run_dir = candidate
+    else:
+        run_dir = os.path.join(DATA, "输出", new_name)
+    os.makedirs(run_dir, exist_ok=True)
+
+    gz_path = os.path.join(run_dir, "逐拍账.jsonl.gz")
+    md_path = os.path.join(run_dir, "逐拍账.md")
+    old_rows = _read_raw_rows(run_dir)
+    start_ev = (RECS[0].get("ev") - 1) if RECS else SIM.ev
+    last_old_ev = old_rows[-1].get("ev") if old_rows else None
+    branched = bool(old_rows and start_ev != last_old_ev)
+    if branched:
+        run_dir = os.path.join(DATA, "输出", new_name)
+        if os.path.exists(run_dir):
+            run_dir += "_%d" % os.getpid()
+        os.makedirs(run_dir, exist_ok=False)
+        gz_path = os.path.join(run_dir, "逐拍账.jsonl.gz")
+        md_path = os.path.join(run_dir, "逐拍账.md")
+        old_rows = []
+
+    is_new = not os.path.isfile(md_path)
+    with open(md_path, "a", encoding="utf-8") as f:
+        if is_new: f.write("# 逐拍账正本（家档格式）\n\n")
+        for x in RECS:
+            段 = x.get("段") or x.get("seg") or x.get("P", "")
+            活 = x.get("活") if "活" in x else x.get("alive", x.get("A", ""))
+            f.write("V=%s\t%s\t%s\n" % (x.get("ev") or x.get("拍", ""), 段, 活))
+    with gzip.open(gz_path, "at", encoding="utf-8") as f:
+        for x in RECS:
+            f.write(json.dumps({"ev": x.get("ev") or x.get("拍", 0),
+                                "段": x.get("段") or x.get("seg") or x.get("P", ""),
+                                "活": x.get("活") if "活" in x else x.get("alive", x.get("A", "")),
+                                "原始": x}, ensure_ascii=False) + "\n")
+
+    all_rows = old_rows + list(RECS)
+    summary_path = os.path.join(run_dir, "摘要.json")
+    try:
+        summary = json.load(open(summary_path, encoding="utf-8")) if os.path.isfile(summary_path) else {}
+        if not isinstance(summary, dict): summary = {}
+    except Exception:
+        summary = {}
+    summary.update({"ev": SIM.ev, "事件数": SIM.ev,
+                    "末活": sum(1 for c in SIM.cells if c.alive),
+                    "末活胞": sum(1 for c in SIM.cells if c.alive),
+                    "总胞": len(SIM.cells), "总胞数": len(SIM.cells),
+                    "库": len(SIM.mem_react), "本次落盘拍": len(RECS),
+                    "逐拍账条数": len(all_rows), "可恢复": True,
+                    "断点": "断点.json", "训练": _训练账(LAST_REC),
+                    "更新时间": time.strftime("%Y-%m-%d %H:%M:%S")})
+    global CURRENT_RUN
+    CURRENT_RUN = os.path.basename(run_dir)
+    _json_dump(os.path.join(run_dir, "断点.json"), _checkpoint(SIM))
+    _json_dump(summary_path, summary)
+
+    note_error = None
+    try:
+        yf = _load_yinfu()
+        notes = yf.summarize(all_rows)
+        prefix = os.path.join(run_dir, "音符")
+        _json_dump(prefix + ".notes.json", notes)
+        yf.write_midi(notes, prefix + ".mid")
+        yf.write_score(notes, prefix + ".score.txt", all_rows)
+        summary["音符数"] = sum(1 for n in notes if not n.get("休"))
+        summary["休止数"] = len(notes) - summary["音符数"]
+        _json_dump(summary_path, summary)
+    except Exception as e:
+        note_error = "%s: %s" % (type(e).__name__, e)
+        summary["音符错误"] = note_error
+        _json_dump(summary_path, summary)
+    summary["分支另存"] = branched
+    return run_dir, summary
+
+# ======== CORS / 鉴权 辅助（口岸合并制 V1.1 · 默认拒入）========
+def _cors_headers(self, cfg):
+    """口岸·放行栏：Origin 匹配白名单 → 放行，否则只放行 localhost。
+    纪律：器不自动签发——允许跨域里的 * 不再自动放行（口岸器不代总司令）。"""
+    allow_list = cfg.get("允许跨域", [])
+    origin = (self.headers.get("Origin") or "").rstrip("/").lower()
+    matched = False
+    for d in allow_list:
+        d = d.rstrip("/").lower()
+        if not d: continue
+        if d == "*": matched = True; break      # 只有显式写 * 才放行
+        if d in origin: matched = True; break
+        # 子域名通配：*.example.com
+        if d.startswith("*.") and origin.endswith(d[1:]): matched = True; break
+    if matched:
+        self.send_header("Access-Control-Allow-Origin", origin or "*")
+        self.send_header("Vary", "Origin")
+    else:
+        self.send_header("Access-Control-Allow-Origin", "http://127.0.0.1")
+    self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+    self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+    self.send_header("Access-Control-Allow-Credentials", "true")
+
+def _check_token(self, body, cfg):
+    """口岸·敏感路由鉴权（场域编程/投喂/抓取/权限/读档/配置）。
+    纪律：一卡三态——设了令牌 = 白名单放行；没设令牌 = 默认拒入（纪律闸不是沙箱）。
+    罪二·单通道：令牌只认 Authorization: Bearer 头；body 带 token、URL 带 token 一律拒。
+    罪六·审计：通过/拒绝全记账，后端 /审计 可查。"""
+    route = unquote(self.path)
+    src = (self.client_address[0] if self.client_address else "?")
+    # 罪二：body 带 token → 直接拒
+    if body and isinstance(body, dict) and "token" in body:
+        _审计("拒", route, src, "body带token字段")
+        return False, "令牌必须走 Authorization 头，body 带 token 拒"
+    # 罪二：URL 带 token → 直接拒（不再留兼容通道）
+    try:
+        if parse_qs(urlparse(self.path).query).get("token"):
+            _审计("拒", route, src, "URL带token")
+            return False, "令牌必须走 Authorization 头，URL 带 token 拒"
+    except Exception: pass
+    # Bearer 严解析：整串匹配、大小写不敏感、不接受夹带
+    m = re.match(r"^Bearer[ \t]+(\S+)$", (self.headers.get("Authorization", "") or "").strip(), re.I)
+    t = m.group(1) if m else ""
+    expected = (cfg.get("令牌") or "").strip()
+    if not expected:
+        _审计("拒", route, src, "未设令牌·默认拒入")
+        return False, "未设令牌——口岸默认拒入，去 POST /配置 设 令牌=…"
+    if not t or t != expected:
+        _审计("拒", route, src, "令牌不对")
+        return False, "令牌不对"
+    _审计("过", route, src, "")
+    return True, None
+
+_归化表_V12 = {
+    "python3": "PY器", "python": "PY器", "py": "PY器",
+    "pip3": "pip起子", "pip": "pip起子",
+    "g++": "C++场", "gcc": "C++场", "cc": "C++场", "clang++": "C++场",
+    "node": "JS场", "nodejs": "JS场", "deno": "JS场", "bun": "JS场",
+    "chrome": "内核", "chromium": "内核", "chromium-browser": "内核",
+    "google-chrome": "内核", "google-chrome-stable": "内核",
+    "msedge": "内核", "microsoft-edge": "内核",
+}
+_器探名 = [
+    ("PY器", ["python3", "python", "py"]),
+    ("pip起子", ["pip3", "pip"]),
+    ("C++场", ["g++", "gcc", "clang++", "cc"]),
+    ("JS场", ["node", "nodejs", "deno", "bun"]),
+]
+_内核探名 = ["chrome", "chromium", "chromium-browser", "google-chrome",
+             "google-chrome-stable", "msedge", "microsoft-edge"]
+
+def _口岸环境自检测(cfg=None):
+    """起机规程：器探明宿主，对照卡，出放行/考察/缺口四栏。
+    口径统一：一律 shutil.which（PATH）——不再 pip 查模块、他器查 PATH 两套。
+    栏语义（每器只落一栏）：
+      放行 = 内置能力 + 探到且已签卡（总配置「已签卡」列中文别名）
+      考察 = 探到但未签卡（默认拒入）
+      缺口 = 未探到
+    别名归化 V1.2：器侧归化，主件纯中文一字不动；归化表带钉。"""
+    import shutil, platform
+    cfg = cfg or {}
+    已签卡 = set(cfg.get("已签卡") or [])
+    放 = ["读", "写", "问", "说", "时钟"]      # 器自有内置
+    考, 缺, 原生 = [], [], {}
+    try:
+        for 器, 候选 in _器探名:
+            hit = next((n for n in 候选 if shutil.which(n)), None)
+            if hit:
+                原生[器] = hit
+                if 器 == "PY器" or 器 in 已签卡:
+                    放.append(器)    # 宿主自体：正在跑的就是 PY 器
+                else: 考.append(器)
+            else:
+                缺.append(器)
+        内核 = next((n for n in _内核探名 if shutil.which(n)), None)
+        if 内核: 原生["内核"] = 内核
+        else: 缺.append("内核")
+        表钉 = hashlib.sha256(
+            json.dumps(_归化表_V12, ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()[:16]
+        return {
+            "台": platform.platform(),
+            "py": platform.python_version(),
+            "器": "PY器",
+            "放行": 放, "考察": 考, "缺口": 缺,
+            "原生名": 原生,
+            "已签卡": sorted(已签卡),
+            "归化表": _归化表_V12,
+            "归化表钉": 表钉,
+            "探测": "PATH which 统一口径",
+            "纪律": "环境向卡报到——器侧归化别名，主件纯中文一字不动；未签卡一律考察",
+        }
+    except Exception as e:
+        return {"错": str(e), "放行": ["读", "写", "问", "说", "时钟"],
+                "考察": [], "缺口": ["探测失败"], "台": "?", "py": "?"}
+
+# ======== Handler ========
+class H(BaseHTTPRequestHandler):
+    cfg = load_config()   # 类定义时载入一次；运行时改走 POST /配置（改内存并落盘）；改文件需重启
+    def log_message(self, *a): pass
+    def _cors(self): _cors_headers(self, type(self).cfg)
+    def _send(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self._cors()
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers(); self.wfile.write(b)
+    def do_OPTIONS(self):
+        self.send_response(204); self._cors(); self.end_headers()
+    def _body(self):
+        """请求体读入：硬上限 1MB，超限返回 None（调用方回 413）。"""
+        try: n = int(self.headers.get("Content-Length", 0) or 0)
+        except Exception: n = 0
+        if n > (1 << 20):
+            try: self.rfile.read(min(n, 16 << 20))   # 丢弃，避免连接残留
+            except Exception: pass
+            return None
+        try: return json.loads(self.rfile.read(n) or b"{}")
+        except Exception: return {}
+
+    # -------- 流式 SSE --------
+    def _send_sse(self, iter_lines):
+        """逐句流出，前端 ReadableStream 可逐字读。
+        异常保护：header 一旦发出，任何内部异常都只能写进 SSE 事件里，
+        不能再尝试 send_response 导致 Broken pipe 或 HTTP 协议违规。"""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self._cors()
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        try:
+            for line in iter_lines:
+                if not line: continue
+                data = json.dumps({"句": line}, ensure_ascii=False)
+                self.wfile.write(("data: %s\n\n" % data).encode("utf-8"))
+                self.wfile.flush()
+        except GeneratorExit:  # 客户端断开，正常
+            pass
+        except Exception as e:
+            # header 已发，只能把异常写进 SSE 事件
+            try:
+                err_data = json.dumps({"错": str(e)}, ensure_ascii=False)
+                self.wfile.write(("data: %s\n\n" % err_data).encode("utf-8"))
+                self.wfile.flush()
+            except Exception: pass
+        # 结束事件（确保一定发出）
+        try:
+            self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+        except Exception: pass
+
+    def do_GET(self):
+        u = urlparse(self.path); q = _normalize_query(parse_qs(u.query)); p = self._ALI.get(unquote(u.path), unquote(u.path))
+        global SIM
+        if WEB_ROOT and u.path in ("/", "/index_v2.html", "/index.html"):
+            name = "index_v2.html" if u.path == "/" else u.path.lstrip("/")
+            fn = os.path.join(WEB_ROOT, name)
+            if not os.path.isfile(fn): return self._send({"错误": "前端文件不存在"}, 404)
+            body = open(fn, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self._cors(); self.end_headers(); self.wfile.write(body)
+            return
+        if WEB_ROOT and u.path == "/favicon.ico":
+            self.send_response(204); self._cors(); self.end_headers(); return
+        try:
+            # 读路由（无锁）
+            if p == "/场域编程":
+                with LOCK:
+                    if ENGINE["coding"] is None:
+                        import 场域编程
+                        ENGINE["coding"] = 场域编程.场域编程会话(DATA)
+                    state = ENGINE["coding"].状态()
+                return self._send(state)
+            if p == "/状态":
+                if ENGINE["mode"] == "yishi":
+                    if ENGINE["yishi"] is None:
+                        return self._send({"错误": "尚未新建一式会话，先 POST /新跑 mode=yishi"}, 400)
+                    with LOCK:
+                        st = ENGINE["yishi"].状态()
+                    st["模式"] = "yishi"
+                    return self._send(st)
+                if SIM is None: return self._send({"错误": "尚未新建模型，先 POST /新跑"}, 400)
+                return self._send(brief(SIM))
+            if p == "/细胞":
+                if ENGINE["mode"] == "yishi":
+                    return self._send({"错误": "当前为一式会话，/细胞 仅用于细胞仿真"}, 400)
+                if SIM is None: return self._send({"错误": "尚未新建模型"}, 400)
+                return self._send([{"i":c.i,"alive":c.alive,"w":round(c.w,4),"wb":round(c.wb,4),"储":round(c.reserve,3),"代":c.gen} for c in SIM.cells])
+            if p == "/记忆":
+                if ENGINE["mode"] == "yishi":
+                    return self._send({"错误": "当前为一式会话，/记忆 仅用于细胞仿真"}, 400)
+                if SIM is None: return self._send({"错误": "尚未新建模型"}, 400)
+                ci = int(q.get("胞", ["-1"])[0]); lim = min(int(q.get("limit", ["200"])[0]), 5000)
+                rows = [x for x in SIM.mem_react if ci < 0 or x.get("胞") == ci]
+                return self._send({"总条": len(rows), "条": rows[-lim:]})
+            if p == "/借阅":
+                if ENGINE["mode"] == "yishi":
+                    return self._send({"错误": "当前为一式会话，/借阅 仅用于细胞仿真"}, 400)
+                if SIM is None: return self._send({"错误": "尚未新建模型"}, 400)
+                return self._send(list(SIM.borrow))
+            if p == "/知识库":
+                return self._send(knowledge_index())
+            if p == "/对话/流式":
+                # GET 版本：EventSource 兼容（?text=... 或 ?文本=...）
+                text = (q.get("text", [""])[0] or q.get("文本", [""])[0] or
+                        q.get("query", [""])[0] or q.get("问", [""])[0] or "")
+                if not text:
+                    return self._send({"错误": "没有给 text/文本 参数"}, 400)
+                self._send_sse(chat_stream(text))
+                return
+            if p == "/权限":
+                return self._send(load_auth())
+            if p == "/拍":
+                if ENGINE["mode"] == "yishi":
+                    s = ENGINE["yishi"]
+                    if s is None:
+                        return self._send({"错误": "尚未新建一式会话，先 POST /新跑 mode=yishi"}, 400)
+                    n = min(int(q.get("n", ["1"])[0]), 2000)
+                    with LOCK:
+                        before = s.状态()["拍"]; st = s.拍(n); after = st["拍"]
+                    st["模式"] = "yishi"
+                    return self._send({"走了": after - before, "ev": after, "摘要": st})
+                if SIM is None: return self._send({"错误": "尚未新建模型"}, 400)
+                n = min(int(q.get("n", ["1"])[0]), 2000)
+                with LOCK:
+                    total = SIM.pump["段"][0]["事件"]
+                    if SIM.ev + n > total: SIM.pump["段"][0]["事件"] = SIM.ev + n
+                    recs = []
+                    for _ in range(n):
+                        recs.append(SIM.step(host.seg_at(SIM.pump, SIM.ev + 1)))
+                    keep(recs)
+                    result = brief(SIM)
+                return self._send({"走了": n, "ev": SIM.ev, "摘要": result})
+            if p == "/产物":
+                since = int(q.get("since", ["0"])[0] or 0)
+                with ART_LOCK:
+                    items = [dict(a) for a in ARTIFACTS if a["序"] > since]
+                return self._send({"产物": items, "末序": _ART_SEQ})
+            if p == "/家档账":
+                分子账 = _载分子账()
+                账 = 家档账径()
+                if not os.path.exists(账):
+                    return self._send({"账": "家档.mzk", "面": [], "分子池": 0})
+                面, 池 = 分子账.面表(账)
+                return self._send({"账": "家档.mzk", "面": 面, "分子池": 池,
+                                   "字节": os.path.getsize(账)})
+            if p == "/家档片":
+                分子账 = _载分子账()
+                账 = 家档账径()
+                if not os.path.exists(账): return self._send({"错误": "家档账还没有面"}, 400)
+                面 = q.get("面", [""])[0]; 起 = int(q.get("起", ["0"])[0] or 0)
+                数 = min(int(q.get("数", ["1"])[0] or 1), 64)
+                try: 字节 = 分子账.取片(账, 面, 起, 数)
+                except KeyError: return self._send({"错误": "没有这个面：%s" % 面}, 400)
+                return self._send({"面": 面, "起": 起, "数": 数, "文": 字节.decode("utf-8", "replace")})
+            if p == "/运行列表":
+                out = []
+                for d in sorted(glob.glob(os.path.join(DATA, "输出", "*"))):
+                    s = os.path.join(d, "摘要.json")
+                    if not os.path.isfile(s): continue
+                    try: summary = json.load(open(s, encoding="utf-8"))
+                    except Exception: summary = {"读取错误": "摘要损坏"}
+                    name = os.path.basename(d)
+                    if "ev" not in summary and "事件数" in summary:
+                        summary["ev"] = summary["事件数"]
+                    out.append({"目录": name, "摘要": summary,
+                                "可恢复": os.path.isfile(os.path.join(d, "断点.json"))})
+                return self._send(out)
+            if p == "/日志":
+                run = q.get("运行", q.get("run", [""]))[0]
+                run_dir = _safe_run_dir(run)
+                if run_dir is None:
+                    return self._send({"错误": "运行名非法"}, 400)
+                md = os.path.join(run_dir, "逐拍账.md")
+                gz = os.path.join(run_dir, "逐拍账.jsonl.gz")
+                event_gz = os.path.join(run_dir, "事件日志.jsonl.gz")
+                try:
+                    a = max(0, int(q.get("起", q.get("from", ["0"]))[0] or 0))
+                    b = min(max(a, int(q.get("止", q.get("to", ["200"]))[0] or 200)), a + 2000)
+                except ValueError:
+                    return self._send({"错误": "起/止须为整数"}, 400)
+                rows = []
+                want_raw = q.get("原始", q.get("raw", ["0"]))[0] in ("1", "true", "yes")
+                if os.path.isfile(md) and not want_raw:
+                    k = -1
+                    with open(md, encoding="utf-8") as f:
+                        for line in f:
+                            if not line.strip() or line.startswith("#"): continue
+                            k += 1
+                            if k >= b: break
+                            if k >= a: rows.append(_parse_tick(line.rstrip("\n")))
+                    return self._send(rows)
+                log_path = gz if os.path.isfile(gz) else event_gz
+                if os.path.isfile(log_path):
+                    k = -1
+                    with gzip.open(log_path, "rt", encoding="utf-8") as f:
+                        for line in f:
+                            if not line.strip(): continue
+                            k += 1
+                            if k >= b: break
+                            if k >= a:
+                                row = json.loads(line)
+                                rows.append(row.get("原始", row) if isinstance(row, dict) else row)
+                    return self._send(rows)
+                return self._send({"错误": "无此运行日志"}, 404)
+            if p == "/音符":
+                run = q.get("运行", q.get("run", [""]))[0]
+                run_dir = _safe_run_dir(run)
+                if run_dir is None:
+                    return self._send({"错误": "运行名非法"}, 400)
+                notes_path = os.path.join(run_dir, "音符.notes.json")
+                if os.path.isfile(notes_path):
+                    try:
+                        return self._send(json.load(open(notes_path, encoding="utf-8")))
+                    except Exception as e:
+                        return self._send({"错误": "音符档读取失败：%s" % e}, 500)
+                log_path = next((x for x in (os.path.join(run_dir, "事件日志.jsonl.gz"),
+                                             os.path.join(run_dir, "逐拍账.jsonl.gz"))
+                                 if os.path.isfile(x)), None)
+                if not log_path:
+                    return self._send({"错误": "此运行尚无音符或事件日志，先落盘"}, 404)
+                try:
+                    yf = _load_yinfu()
+                    with gzip.open(log_path, "rt", encoding="utf-8") as f:
+                        rows = [json.loads(line) for line in f if line.strip()]
+                    rows = [r.get("原始", r) for r in rows]
+                    return self._send(yf.summarize(rows))
+                except Exception as e:
+                    return self._send({"错误": "音符生成失败：%s" % e}, 500)
+            if p == "/口岸":
+                # 罪七·口岸状态：暴露环境自检测四栏（实探，不透支）
+                return self._send(_口岸环境自检测(type(self).cfg))
+            if p == "/审计":
+                # 罪六·审计：返回鉴权审计记录（落盘·重启不丢）
+                return self._send({"总条数": len(_读审计(5000)),
+                                   "条": _读审计(int(q.get("limit", ["200"])[0] or 200))})
+            if p == "/总览":
+                # 令二·管理后台总览：内存/RSS/缓存/记忆库/审计/家档
+                import resource
+                rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                # 记忆库统计
+                mem_stats = {"条数": 0, "字节": 0}
+                if SIM is not None:
+                    mem_stats["条数"] = len(SIM.mem_react)
+                    try:
+                        mem_stats["字节"] = sum(
+                            len(json.dumps(r, ensure_ascii=False).encode("utf-8"))
+                            for r in SIM.mem_react)
+                    except Exception: pass
+                # 家档账
+                zhang = 家档账径()
+                家档字节 = os.path.getsize(zhang) if zhang and os.path.exists(zhang) else 0
+                return self._send({
+                    "t": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "rss_kb": rss_kb,
+                    "rss_mb": round(rss_kb / 1024, 1),
+                    "记忆库": mem_stats,
+                    "产物队列": len(ARTIFACTS),
+                    "审计条数": len(_读审计(5000)),
+                    "家档字节": 家档字节,
+                    "运行目录数": len(glob.glob(os.path.join(DATA, "输出", "*"))),
+                    "令牌已设": bool(load_config().get("令牌")),
+                    "并发锁状态": "活",
+                })
+            if p == "/限额":
+                # 令二·限额与告警：每件超阈亮黄/红
+                cfg = load_config()
+                限 = cfg.get("限额", {
+                    "记忆库条数上限": 10000,
+                    "记忆库字节上限MB": 50,
+                    "RSS上限MB": 512,
+                })
+                # 实值对比
+                import resource
+                rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+                实 = {"rss_mb": round(rss_mb, 1), "rss阈_mb": 限.get("RSS上限MB", 512)}
+                实["rss_状态"] = "红" if rss_mb > 实["rss阈_mb"] else ("黄" if rss_mb > 实["rss阈_mb"] * 0.8 else "绿")
+                mem_n = len(SIM.mem_react) if SIM else 0
+                实["记忆条数"] = mem_n
+                实["记忆阈"] = 限.get("记忆库条数上限", 10000)
+                实["记忆状态"] = "红" if mem_n > 实["记忆阈"] else ("黄" if mem_n > 实["记忆阈"] * 0.8 else "绿")
+                return self._send({"限额": 限, "实值": 实})
+            if p == "/路由表":
+                return self._send({
+                    "读路由": [
+                        "/状态 当前模型摘要",
+                        "/场域编程 场域备忘、动作、权重、睡窗与归纳（别名 /field-code）",
+                        "/细胞 细胞列表",
+                        "/记忆?胞=-1&limit=200 记忆库",
+                        "/借阅 借阅证",
+                        "/知识库 分子链层目录",
+                        "POST /知识检索 {文本,top} → 只读检索非近似分子命中（1..8）",
+                        "/权限 抓取权限",
+                        "/拍?n=1 推进拍数（带锁）",
+                        "/产物?since=0 产物队列",
+                        "/家档账 /家档片 分子账面表和切片",
+                        "/运行列表 历史运行目录（含 可恢复 标记）",
+                        "/日志?运行=X&起=0&止=200 指定运行逐拍账",
+                        "/音符?运行=X 指定运行音符（无档则从真日志生成）",
+                        "/路由表 本路由表（你正在读的）",
+                    ],
+                    "写路由": [
+                        "POST /新跑 → 新建本模型训练会话（细胞仿真）",
+                        "POST /一键训练 {拍数?,续训?,落盘?} → 新建/续训细胞仿真到目标拍数并可选落盘（训练实时态读 GET /状态）",
+                        "POST /场域编程 {需求,断言,输入?,资料?} → 组合验证；{动作:推进睡窗,拍数:3} → 空拍归纳（敏感·令牌）",
+                        "POST /存档 → 断点存档",
+                        "POST /读档 {档} → 读取存档/断点（敏感·令牌）",
+                        "POST /恢复 {运行} → 恢复指定输出运行的 断点.json（敏感·令牌）",
+                        "POST /落盘 → 追加逐拍账、音符和可恢复断点",
+                        "POST /重载 → 重载榜样清单",
+                        "POST /对话 {文本} → 分子链检索（整包）",
+                        "GET  /对话/流式?文本=… → SSE 流式逐句",
+                        "POST /投喂 {文件:路径|路径[], 模态?} → 加知识（敏感·令牌）",
+                        "POST /工具/抓取 {网址} → 外部抓取（敏感·令牌）",
+                        "POST /权限 {域,日限,可调,写} → 写权限（敏感·令牌）",
+                    ],
+                    "鉴权": "敏感路由（场域编程/投喂/抓取/权限/读档/恢复/配置）只认 Authorization: Bearer <令牌>；body 或 URL 带 token 一律拒",
+                    "CORS": "白名单在 总线配置.json 的 允许跨域，* = 全放行",
+                    "并发": "写路由包在 threading.RLock 内",
+                })
+            return self._send({"错误": "未知路由，请读 /路由表"}, 404)
+        except Exception as e:
+            return self._send({"错误": str(e)}, 500)
+
+    # ASCII 别名 → 中文路由映射（urllib.request 需全 ASCII URL）
+    _ALI = {
+        "/route-table": "/路由表", "/api": "/路由表",
+        "/new-run": "/新跑", "/one-click-train": "/一键训练", "/train-once": "/一键训练",
+        "/field-code": "/场域编程",
+        "/chat": "/对话", "/chat/stream": "/对话/流式",
+        "/knowledge": "/知识库", "/knowledge-search": "/知识检索", "/status": "/状态",
+        "/cell": "/细胞", "/memory": "/记忆", "/loan": "/借阅",
+        "/snapshot": "/拍", "/archive": "/存档", "/load": "/读档", "/resume": "/恢复",
+        "/persist": "/落盘", "/reload": "/重载",
+        "/feed": "/投喂", "/fetch": "/工具/抓取",
+        "/permission": "/权限", "/config": "/配置",
+        "/manifest": "/家档片", "/log": "/日志", "/runs": "/运行列表", "/notes": "/音符",
+        "/port": "/口岸", "/audit": "/审计",
+        "/overview": "/总览", "/quota": "/限额",
+    }
+
+    def do_POST(self):
+        u = urlparse(self.path); p = self._ALI.get(unquote(u.path), unquote(u.path)); body = self._body()
+        global SIM, LAST_REC, CURRENT_RUN
+        if body is None:
+            return self._send({"错误": "请求体超 1MB 上限"}, 413)
+        try:
+            # -------- 敏感路由鉴权（口岸·一卡三态·默认拒入）--------
+            if p in ("/投喂", "/工具/抓取", "/权限", "/读档", "/恢复", "/配置", "/场域编程"):
+                ok, err = _check_token(self, body, type(self).cfg)
+                if not ok:
+                    return self._send({"错误": err}, 401)
+
+            if p == "/场域编程":
+                import 场域编程
+                try:
+                    with LOCK:
+                        if ENGINE["coding"] is None:
+                            ENGINE["coding"] = 场域编程.场域编程会话(DATA)
+                        动作 = str(body.get("动作") or "")
+                        if 动作 == "推进睡窗":
+                            result = ENGINE["coding"].推进睡窗(body.get("拍数", 3))
+                        elif 动作:
+                            raise ValueError("场域编程动作只支持：推进睡窗")
+                        else:
+                            result = ENGINE["coding"].执行(
+                                需求=body.get("需求", body.get("need", "")),
+                                断言=body.get("断言", body.get("asserts")),
+                                输入=body.get("输入", ""), 资料=body.get("资料"),
+                                功能=body.get("功能", "代码/表格"),
+                                目标=body.get("目标", "str"), 起点=body.get("起点", "any"),
+                                最长链=body.get("最长链", 4), 联想=body.get("联想", True))
+                    return self._send(result)
+                except 场域编程.睡窗拒工 as e:
+                    return self._send({"错误": str(e)}, 409)
+                except ValueError as e:
+                    return self._send({"错误": str(e)}, 400)
+
+            if p == "/一键训练":
+                def _旗(v, 缺=False):
+                    if v is None: return 缺
+                    if isinstance(v, bool): return v
+                    if isinstance(v, (int, float)): return bool(v)
+                    return str(v).strip().lower() in ("1", "true", "yes", "on", "是")
+                try:
+                    目标 = int(body.get("拍数", body.get("目标", 300)))
+                except (TypeError, ValueError):
+                    return self._send({"错误": "拍数必须是整数"}, 400)
+                if 目标 < 1 or 目标 > 100000:
+                    return self._send({"错误": "拍数必须在 1–100000 之间"}, 400)
+                续训 = _旗(body.get("续训"), False)
+                落盘 = _旗(body.get("落盘"), True)
+                if 续训 and (ENGINE["mode"] == "yishi" or SIM is None):
+                    return self._send({"错误": "没有可续训的细胞会话；请先不带续训新建，或退出 yishi 模式"}, 400)
+                # 判据 CF6：训练一次只跑一个，但每片让出 LOCK，对话可插进来按当前账作答
+                if not TRAIN_LOCK.acquire(blocking=False):
+                    return self._send({"错误": "已有训练在跑，等它跑完再来"}, 409)
+                try:
+                    with LOCK:
+                        pump = None
+                        if not 续训:
+                            SIM, pump = new_sim(目标)
+                            ENGINE["mode"] = "cell"; ENGINE["yishi"] = None
+                            RECS.clear(); LAST_REC = None; CURRENT_RUN = None
+                        else:
+                            pump = SIM.pump
+                        起点 = SIM.ev
+                        sim0 = SIM
+                    差 = max(0, 目标 - 起点)
+                    入流数 = 0
+                    if 差:
+                        with LOCK:
+                            total = pump["段"][0]["事件"]
+                            if SIM.ev + 差 > total:
+                                pump["段"][0]["事件"] = SIM.ev + 差
+                        块 = []
+                        剩余 = 差
+                        while 剩余 > 0:
+                            n = min(25, 剩余)
+                            句们 = []
+                            with LOCK:
+                                if SIM is not sim0:
+                                    raise ValueError("训练期间模型被换掉（/新跑 或 /读档），本次训练中止")
+                                for _ in range(n):
+                                    rec = SIM.step(host.seg_at(pump, SIM.ev + 1))
+                                    块.append(rec)
+                                    stim = rec.get("stim") if isinstance(rec.get("stim"), dict) else {}
+                                    句 = stim.get("句")
+                                    if isinstance(句, str) and 句.strip():
+                                        句们.append(句)
+                                    if len(块) >= 10:
+                                        keep(块); 块 = []
+                            剩余 -= n
+                            # 这片事件进同一份账（源=榜样）；出锁写入，对话不被账本卡住
+                            入流数 += _账入流(句们, 源="榜样")
+                            time.sleep(0)
+                        if 块:
+                            keep(块)
+                    落盘结果 = None
+                    with LOCK:
+                        if 落盘 and RECS:
+                            n = len(RECS)
+                            run_dir, summary = write_run(CURRENT_RUN)
+                            RECS.clear()
+                            CURRENT_RUN = os.path.basename(run_dir)
+                            _json_dump(os.path.join(run_dir, "断点.json"), _checkpoint(SIM))
+                            记产物(run_dir)
+                            落盘结果 = {"目录": os.path.basename(run_dir), "拍": n,
+                                        "累计拍": summary.get("逐拍账条数"),
+                                        "分支另存": bool(summary.get("分支另存")),
+                                        "摘要": summary}
+                        elif 落盘:
+                            落盘结果 = {"跳过": True, "原因": "已达目标且无新拍可落"}
+                        状态 = brief(SIM)
+                        result = {"走了": 差, "ev": SIM.ev, "目标": 目标,
+                                  "到达目标": SIM.ev >= 目标, "续训": 续训,
+                                  "入流": 入流数,
+                                  "摘要": 状态, "状态": 状态, "落盘": 落盘结果,
+                                  "说明": "一键训练：细胞仿真实时态；每拍文本同入记忆账（源=榜样）；"
+                                          "可随时 GET /状态、/细胞、/记忆，或 POST /对话"}
+                finally:
+                    TRAIN_LOCK.release()
+                return self._send(result)
+
+            if p == "/新跑":
+                mode = str(body.get("mode", body.get("模式", "cell")) or "cell")
+                if mode not in ("cell", "yishi"):
+                    return self._send({"错误": "mode 只能是 cell / yishi"}, 400)
+                nev = max(0, min(int(body.get("拍数", 300)), 100000))
+                with LOCK:
+                    if mode == "yishi":
+                        import 引擎门面
+                        ENGINE["yishi"] = 引擎门面.一式会话(有锚=bool(body.get("有锚", True)))
+                        ENGINE["mode"] = "yishi"
+                        RECS.clear(); LAST_REC = None; CURRENT_RUN = None
+                        if nev:
+                            ENGINE["yishi"].拍(nev)
+                        st = ENGINE["yishi"].状态(); st["模式"] = "yishi"
+                        return self._send({"走了": st["拍"], "ev": st["拍"], "摘要": st})
+                    SIM, pump = new_sim(nev)
+                    ENGINE["mode"] = "cell"; ENGINE["yishi"] = None
+                    RECS.clear(); LAST_REC = None; CURRENT_RUN = None
+                    recs = []
+                    for _ in range(nev):
+                        recs.append(SIM.step(host.seg_at(pump, SIM.ev + 1)))
+                    keep(recs)
+                    result = brief(SIM)
+                return self._send({"走了": nev, "ev": SIM.ev, "摘要": result})
+
+            if p == "/存档":
+                if ENGINE["mode"] == "yishi":
+                    s = ENGINE["yishi"]
+                    if s is None:
+                        return self._send({"错误": "尚未新建一式会话"}, 400)
+                    with LOCK:
+                        st = s.状态()
+                        fn = os.path.join(DATA, "存档", "一式_%s_%d拍.json" % (time.strftime("%Y%m%d_%H%M%S"), st["拍"]))
+                        os.makedirs(os.path.dirname(fn), exist_ok=True)
+                        _json_dump(fn, {**st, "可续跑": False,
+                                        "说明": "一式快照只存状态，不含引擎内部结构，不能 /读档 续跑"})
+                        记产物(fn)
+                    return self._send({"档": os.path.relpath(fn, DATA), "ev": st["拍"], "可续跑": False})
+                if SIM is None: return self._send({"错误": "尚未新建模型"}, 400)
+                with LOCK:
+                    fn = os.path.join(DATA, "存档", "存档_%s_%d拍.json" % (time.strftime("%Y%m%d_%H%M%S"), SIM.ev))
+                    os.makedirs(os.path.dirname(fn), exist_ok=True)
+                    _json_dump(fn, _checkpoint(SIM))
+                    记产物(fn)
+                return self._send({"档": os.path.relpath(fn, DATA), "ev": SIM.ev})
+
+            if p == "/读档":
+                fn = str(body.get("档", "") or "")
+                # 路径白名单：只许 存档/ 与 输出/ 之下，禁绝对路径跳盘、禁 ..
+                根 = os.path.realpath(DATA)
+                允许 = [os.path.join(根, "存档"), os.path.join(根, "输出")]
+                cand = os.path.realpath(fn if os.path.isabs(fn) else os.path.join(DATA, fn))
+                if not any(cand == a or cand.startswith(a + os.sep) for a in 允许):
+                    return self._send({"错误": "档路径越界（只许 存档/ 与 输出/ 之下）"}, 403)
+                if not cand.endswith(".json") or not os.path.isfile(cand):
+                    return self._send({"错误": "无此档"}, 400)
+                st = json.load(open(cand, encoding="utf-8"))
+                if st.get("种类") == "一式断言":
+                    return self._send({"错误": "一式快照不可续跑（只存状态）；请用 POST /新跑 mode=yishi 重建"}, 400)
+                with LOCK:
+                    SIM, pump = _restore_state(st)
+                    ENGINE["mode"] = "cell"; ENGINE["yishi"] = None
+                    RECS.clear()
+                    LAST_REC = st.get("最近账") if isinstance(st.get("最近账"), dict) else None
+                    CURRENT_RUN = st.get("当前运行") if isinstance(st.get("当前运行"), str) else None
+                    if CURRENT_RUN and _safe_run_dir(CURRENT_RUN) is None: CURRENT_RUN = None
+                return self._send(brief(SIM))
+
+            if p == "/恢复":
+                run = str(body.get("运行", body.get("目录", "")) or "")
+                run_dir = _safe_run_dir(run)
+                if run_dir is None:
+                    return self._send({"错误": "运行名非法"}, 400)
+                cand = os.path.join(run_dir, "断点.json")
+                if not os.path.isfile(cand):
+                    return self._send({"错误": "此运行没有可恢复断点；旧日志只能查看，不能据此恢复细胞状态"}, 404)
+                try:
+                    st = json.load(open(cand, encoding="utf-8"))
+                    with LOCK:
+                        SIM, pump = _restore_state(st)
+                        RECS.clear()
+                        LAST_REC = st.get("最近账") if isinstance(st.get("最近账"), dict) else None
+                        CURRENT_RUN = os.path.basename(run_dir)
+                except Exception as e:
+                    return self._send({"错误": "断点读取失败：%s" % e}, 400)
+                return self._send({"恢复": os.path.basename(run_dir), "摘要": brief(SIM)})
+
+            if p == "/落盘":
+                if SIM is None: return self._send({"错误": "尚未新建模型"}, 400)
+                if not RECS and CURRENT_RUN:
+                    summary_path = os.path.join(DATA, "输出", CURRENT_RUN, "摘要.json")
+                    summary = json.load(open(summary_path, encoding="utf-8")) if os.path.isfile(summary_path) else {}
+                    return self._send({"目录": CURRENT_RUN, "拍": 0,
+                                       "累计拍": summary.get("逐拍账条数"),
+                                       "重复落盘": True, "摘要": summary, "状态": brief(SIM)})
+                if not RECS:
+                    return self._send({"错误": "还没有可落盘的新拍；请先推进"}, 400)
+                with LOCK:
+                    n = len(RECS)
+                    run_dir, summary = write_run(CURRENT_RUN)
+                    RECS.clear()
+                    CURRENT_RUN = os.path.basename(run_dir)
+                    # 摘要和断点中的当前运行以最终可能分支另存的目录为准
+                    _json_dump(os.path.join(run_dir, "断点.json"), _checkpoint(SIM))
+                记产物(run_dir)
+                return self._send({"目录": os.path.basename(run_dir), "拍": n,
+                                   "累计拍": summary.get("逐拍账条数"),
+                                   "分支另存": bool(summary.get("分支另存")),
+                                   "摘要": summary, "状态": brief(SIM)})
+
+            if p == "/重载":
+                return self._send(reload_manifest())
+
+            if p == "/对话":
+                query = (body.get("文本") or body.get("问") or body.get("text")
+                         or body.get("query") or "")
+                materials = body.get("网页材料")
+                if materials is None:
+                    materials = body.get("临时材料")
+                res, code = chat_query(query, materials)
+                return self._send(res, code)
+
+            if p == "/知识检索":
+                query = (body.get("文本") or body.get("问") or body.get("text")
+                         or body.get("query") or "")
+                res, code = knowledge_query(query, body.get("top", 4))
+                return self._send(res, code)
+
+            if p == "/对话/流式":
+                text = body.get("文本") or body.get("问") or body.get("text") or body.get("query") or ""
+                if not text:
+                    return self._send({"错误": "没有给文本"}, 400)
+                self._send_sse(chat_stream(text))
+                return  # _send_sse 自己写响应
+
+            if p == "/投喂":
+                files = body.get("文件") or []
+                if isinstance(files, str): files = [files]
+                if not isinstance(files, list) or not files or \
+                        any(not isinstance(x, (str, os.PathLike)) or not str(x).strip() for x in files):
+                    return self._send({"错误": "文件必须是非空路径字符串或路径数组"}, 400)
+                forced = body.get("模态")
+                if forced not in (None, "图", "声", "文"):
+                    return self._send({"错误": "模态只能是 图/声/文"}, 400)
+                with LOCK:  # 投喂改清单+重建库，必须包锁
+                    return self._send(feed_files(files, forced))
+
+            if p == "/工具/抓取":
+                url = body.get("网址") or body.get("url") or ""
+                if not url: return self._send({"错误": "没有给网址"}, 400)
+                with LOCK:  # 抓取改日限额落盘
+                    res, code = tool_fetch(url)
+                return self._send(res, code)
+
+            if p == "/权限":
+                with LOCK:
+                    r = save_auth(body.get("域"), body.get("日限"), body.get("可调"), body.get("写"))
+                    save_config(type(self).cfg)
+                return self._send(r)
+
+            if p == "/配置":
+                # 运行时改配置
+                for k in ("允许跨域", "令牌", "日限默认", "已签卡", "限额"):
+                    if k in body: type(self).cfg[k] = body[k]
+                save_config(type(self).cfg)
+                return self._send(type(self).cfg)
+
+            return self._send({"错误": "未知路由，请读 GET /路由表"}, 404)
+        except Exception as e:
+            return self._send({"错误": str(e)}, 500)
+
+def serve(port=8765):
+    reload_manifest()
+    cfg = load_config()
+    环境 = _口岸环境自检测(cfg)
+    print("=== 口岸起机规程 V1.2 ===", flush=True)
+    if "错" in 环境:
+        print("  环境: 探测异常 — %s" % 环境.get("错"), flush=True)
+        print("  放行: 读/写/问/说/时钟（内置）", flush=True)
+        print("  考察: 未探明（探测坏了不装平安）", flush=True)
+        print("  缺口: 未探明", flush=True)
+    else:
+        print("  环境: 台=%s  py=%s  探测=%s" % (
+            环境.get("台", "?"), 环境.get("py", "?"), 环境.get("探测", "?")), flush=True)
+        print("  放行: %s" % " / ".join(环境.get("放行", [])), flush=True)
+        考 = 环境.get("考察", []); 缺 = 环境.get("缺口", [])
+        print("  考察(探到未签卡): %s" % (" ".join(考) if 考 else "无"), flush=True)
+        print("  缺口(未探到): %s" % (" ".join(缺) if 缺 else "无"), flush=True)
+        print("  归化表钉: %s" % 环境.get("归化表钉", "?"), flush=True)
+    # 罪三·起机无令牌 = 拒绝起机（纪律闸·默认拒入）
+    if not cfg.get("令牌"):
+        print("  令牌: ❌ 未设 — 口岸拒入！去总线配置.json 设 令牌=… 再起", flush=True)
+        print("==========================", flush=True)
+        print("口岸拒入：令牌未设，服务不起。", flush=True)
+        return
+    print("  令牌: ✅ 已设（敏感路由需令牌）", flush=True)
+    cors = cfg.get("允许跨域", [])
+    print("  CORS白名单: %s" % cors, flush=True)
+    print("==========================", flush=True)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    try: print("接口总线已开：http://127.0.0.1:%d  （Ctrl+C 停）" % port, flush=True)
+    except Exception: pass
+    srv.serve_forever()
+
+if __name__ == "__main__":
+    serve(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 8765)

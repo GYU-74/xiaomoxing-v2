@@ -1,0 +1,11 @@
+[
+  {
+    "feature": "代码/日志",
+    "name": "统计日志行与告警",
+    "need": "统计 日志 行数 告警",
+    "fin": "list[str]",
+    "fout": "dict",
+    "probe": "['ERROR a', 'ok']",
+    "code": "import re\n\n\ndef count_log_lines(lines: list[str]) -> dict:\n    hits = [x for x in lines if re.search(r\"ERROR|WARN\", x)]\n    return {\"lines\": len(lines), \"signals\": len(hits)}\n"
+  }
+]

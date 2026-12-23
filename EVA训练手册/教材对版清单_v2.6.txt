@@ -1,0 +1,22 @@
+# 对版清单 · EVA模型训练教材全版 v2.6（2026-12-15）
+# 规则：源钉=sha256(bytes)[:16]；抽件钉=sha256(bytes+b'\n')[:16]
+
+00_阅读指引.txt	bytes=1734	src_pin=63e68cc395e23478	strip_pin=1e0f6938346ceed6
+EVA模型训练正规手册_v2.6_单文件内嵌图版_20261215.md	bytes=1161809	src_pin=9e73def2c215352a	strip_pin=93e3c2e517660b2c
+EVA模型训练正规手册_v2.6_完整版_20261215.md	bytes=184662	src_pin=6b8406d765555ac4	strip_pin=81b65c2f2eed268f
+产品图/产品图1_整机五层组织形态图_1215.png	bytes=227348	src_pin=ee30dfb5543c2f4a	strip_pin=2e453e8bd8f8236b
+产品图/产品图2_膜系统天生多模态闭环图_1215.png	bytes=278001	src_pin=e16cc3951679928d	strip_pin=cbb04b9d2d36a490
+产品图/产品图3_成长空间与三阶去脚手架爬梯图_1215.png	bytes=227615	src_pin=7852f6f544881954	strip_pin=9471dae0bb712a3d
+大水漫灌模型训练总计划_v1.6_20261215.md	bytes=35109	src_pin=09ea8e3fcf55fd2a	strip_pin=1bb70e8f1d8796ea
+配套源码/eva_core.py	bytes=36969	src_pin=683e43fd51e3514f	strip_pin=eed3f062bf90d4cc
+配套源码/gemma方法共振升级_v1.py	bytes=9641	src_pin=093d8a451b7a6fbe	strip_pin=c9f425ac4b188f59
+配套源码/gold_pipeline.py	bytes=39485	src_pin=bb2c1a453b4a6613	strip_pin=52f9807ca8cd2aa4
+配套源码/合成3D状态考卷_1215.py	bytes=16844	src_pin=f544a8836cbb88b5	strip_pin=bdc93d7296163046
+配套源码/备料去重入库器_1215.py	bytes=20593	src_pin=a1cef6aba79ce23b	strip_pin=0da33b85b965b493
+配套源码/绘制产品图_1215.py	bytes=13053	src_pin=956dd127ec89315c	strip_pin=23a40458d0a49692
+配套源码/脑接工具与借位课演习_1215.py	bytes=28855	src_pin=57ff46e2759087e9	strip_pin=89127646f718df55
+配套源码/膜脑桥_membrane_brain_bridge_v1.py	bytes=18323	src_pin=fcd7ae49607e4290	strip_pin=9a2e3087e6b665f8
+配套源码/课程爬梯_v3.py	bytes=6456	src_pin=9efeae5c589dcb85	strip_pin=68d04d98a7346f16
+配套源码/跨感扩量与状态自纠演习_1215.py	bytes=35193	src_pin=1b3e7fda42e8de4a	strip_pin=8cb527edef2a96ae
+配套源码/跨感膜脑联合演习_1215.py	bytes=20804	src_pin=e2112e7b22119e11	strip_pin=38da123d93d5129a
+附录_故障自查与维修手册_41条_1215.md	bytes=32061	src_pin=36aba5b8d27521bc	strip_pin=ca215f93b0df96ca

@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分层写作教材 v1.1 · 总汇层·应用层·散件归位·复合指令·排版三规·复核两层</title>
+<style>
+:root{
+  --ink:#1b2a41; --ink-2:#2e4260; --ink-3:#63738a;
+  --paper:#fbf8f1; --paper-2:#f2ecdf; --line:#ddd2bc;
+  --red:#b23a2e; --red-soft:#f7e4e0;
+  --gold:#b8860b; --gold-soft:#f7edd2;
+  --green:#2e7d4f; --green-soft:#e8f3ec;
+  --code-bg:#f1ecdf; --code-ink:#243040;
+  --shadow:0 10px 30px rgba(27,42,65,.08);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:
+    radial-gradient(1200px 600px at 85% -10%, #f3ead6 0%, transparent 60%),
+    var(--paper);
+  color:var(--ink);
+  font-family:"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:16.5px; line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 30px 80px}
+h1,h2,h3,h4{font-family:"Noto Serif SC","Songti SC","STSong",serif; font-weight:700; color:var(--ink)}
+p{margin:10px 0}
+a{color:var(--red); text-decoration:none}
+code{font-family:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace; font-size:.9em;
+  background:var(--paper-2); padding:2px 6px; border-radius:4px; color:#33445c}
+strong{color:var(--ink)}
+em{font-style:normal; color:var(--red); font-weight:700}
+
+/* 顶栏 */
+.topbar{position:sticky; top:0; z-index:50; background:rgba(251,248,241,.94);
+  backdrop-filter:blur(10px); border-bottom:1px solid var(--line)}
+.topbar .inner{max-width:1080px; margin:0 auto; padding:10px 30px; display:flex; align-items:center; gap:18px}
+.topbar .brand{font-family:"Noto Serif SC",serif; font-weight:700; font-size:15px; letter-spacing:.5px}
+.topbar nav{margin-left:auto; display:flex; gap:16px; flex-wrap:wrap}
+.topbar nav a{font-size:13px; color:var(--ink-3); padding:2px 0; border-bottom:2px solid transparent}
+.topbar nav a:hover{color:var(--red); border-color:var(--red)}
+
+/* 封面 */
+.cover{margin:30px 0 0; border-radius:6px; overflow:hidden; position:relative;
+  background:linear-gradient(135deg,#152238 0%,#223a58 55%,#2b4767 100%);
+  color:#f7f0df; padding:64px 54px 56px; box-shadow:0 24px 60px rgba(21,34,56,.35)}
+.cover:before{content:""; position:absolute; inset:0;
+  background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);
+  background-size:36px 36px; pointer-events:none}
+.cover:after{content:""; position:absolute; right:-120px; top:-120px; width:360px; height:360px;
+  border:1px solid rgba(214,178,94,.35); border-radius:50%}
+.cover .seal{display:inline-block; border:2px solid #d6b25e; color:#e8c877;
+  padding:6px 16px; font-size:13px; letter-spacing:6px; border-radius:3px; margin-bottom:22px}
+.cover h1{font-size:60px; line-height:1.15; margin:0 0 12px; color:#f7f0df; letter-spacing:6px}
+.cover .sub{font-size:17px; color:#d9c9a5; letter-spacing:1px}
+.cover .rule{height:2px; width:120px; background:#d6b25e; margin:26px 0 22px}
+.cover .lead{font-size:20px; line-height:1.9; color:#f2e8d2; max-width:760px;
+  border:0; background:none; padding:0; margin:0; font-weight:400}
+.cover .meta{margin-top:30px; font-size:14px; color:#b9c6d6; letter-spacing:1px}
+
+/* 读法 */
+.readcards{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:26px 0 10px}
+.readcard{background:#fff; border:1px solid var(--line); border-radius:8px; padding:18px 18px; box-shadow:var(--shadow)}
+.readcard .t{font-weight:700; font-size:17px; color:var(--red); margin-bottom:6px}
+.readcard p{font-size:14.5px; color:var(--ink-2); margin:0}
+.readcard small{color:var(--ink-3); font-size:12.5px}
+
+/* 章节 */
+.sec{margin-top:70px; padding-top:26px; border-top:1px solid var(--line)}
+.sec-head{display:flex; align-items:baseline; gap:16px; margin-bottom:6px}
+.sec-num{font-family:"Noto Serif SC",serif; font-size:50px; line-height:1; color:var(--gold); font-weight:700}
+.sec-head h2{font-size:31px; margin:0; letter-spacing:1px}
+.sec-head .en{font-size:12px; color:var(--ink-3); letter-spacing:2px; margin-left:6px}
+h3{font-size:20px; margin:30px 0 10px; padding-left:12px; border-left:4px solid var(--gold)}
+h3 .n{color:var(--gold); margin-right:6px; font-family:serif}
+.lead{font-size:19px; font-weight:700; color:var(--red); border-left:5px solid var(--red);
+  background:linear-gradient(90deg,var(--red-soft),rgba(247,228,224,0));
+  padding:14px 18px; margin:16px 0 26px; line-height:1.8}
+.lead small{display:block; font-weight:400; color:var(--ink-3); font-size:13px; margin-top:4px}
+
+/* 卡与栅格 */
+.card{background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px 22px; box-shadow:var(--shadow); margin:16px 0}
+.card h4{margin:0 0 10px; font-size:17px}
+.cols{display:grid; grid-template-columns:1fr 1fr; gap:18px; margin:16px 0}
+.cols3{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:16px 0}
+.cols4{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin:16px 0}
+.good{border-left:4px solid var(--green); background:#f4faf5; padding:14px 16px; border-radius:5px}
+.bad{border-left:4px solid var(--red); background:#fdf2f0; padding:14px 16px; border-radius:5px}
+.good .tag,.bad .tag{display:inline-block; font-size:12px; font-weight:700; letter-spacing:2px; margin-bottom:6px}
+.good .tag{color:var(--green)} .bad .tag{color:var(--red)}
+ul,ol{margin:8px 0 12px; padding-left:24px}
+li{margin:5px 0}
+blockquote{margin:14px 0; padding:12px 18px; background:var(--paper-2); border-left:4px solid var(--gold); color:var(--ink-2); font-size:15px}
+
+/* 表格 */
+table{width:100%; border-collapse:collapse; margin:16px 0 24px; font-size:14px; background:#fff; box-shadow:var(--shadow)}
+th{background:var(--ink); color:#f7f0df; padding:10px 12px; text-align:left; font-weight:600; font-size:13.5px; letter-spacing:.5px}
+td{padding:9px 12px; border-bottom:1px solid var(--line); vertical-align:top; line-height:1.7}
+tr:nth-child(even) td{background:#faf6ec}
+td em{color:var(--red)}
+table.tight td,table.tight th{padding:7px 10px; font-size:13px}
+
+/* 图 */
+.fig{background:#fff; border:1px solid var(--line); border-radius:8px; padding:18px 16px 12px; box-shadow:var(--shadow); margin:20px 0}
+.fig svg{display:block; width:100%; height:auto}
+.figcap{font-size:12.5px; color:var(--ink-3); text-align:center; margin-top:8px; letter-spacing:.5px}
+
+/* 代码 */
+pre{background:var(--code-bg); border:1px solid var(--line); border-radius:6px; padding:14px 18px;
+  overflow:auto; font-family:"JetBrains Mono","SFMono-Regular",Consolas,monospace;
+  font-size:13.2px; line-height:1.75; color:var(--code-ink); margin:12px 0}
+pre .c{color:#8d7c5b}
+.kbd{display:inline-block; background:#fff; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 6px; font-size:12.5px}
+
+/* 复合指令卡 */
+.ins{border:1px solid var(--line); border-radius:10px; background:#fff; box-shadow:var(--shadow); margin:24px 0; overflow:hidden}
+.ins-head{display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  background:linear-gradient(90deg,#f3edde,#fbf7ec); padding:12px 18px; border-bottom:1px solid var(--line)}
+.ins-num{width:34px; height:34px; border-radius:50%; background:var(--red); color:#fff;
+  display:flex; align-items:center; justify-content:center; font-weight:700; font-family:serif; flex:0 0 auto}
+.ins-name{font-size:19px; font-weight:700; font-family:"Noto Serif SC",serif}
+.ins-pin{margin-left:auto; font-family:"JetBrains Mono",monospace; font-size:11.5px;
+  background:var(--ink); color:#f7f0df; padding:4px 9px; border-radius:4px; letter-spacing:.5px}
+.ins-body{padding:16px 20px 18px}
+.human{font-size:16px; font-weight:600; color:var(--ink-2); margin-bottom:10px}
+.human b{color:var(--red)}
+.result{display:inline-block; background:var(--green-soft); color:var(--green); border:1px solid #c3dcc9;
+  padding:5px 11px; border-radius:4px; font-family:"JetBrains Mono",monospace; font-size:12.5px; margin-top:8px}
+.where{font-size:13px; color:var(--ink-3); margin-top:8px}
+
+/* 线框 */
+.wire{border:1.5px dashed #c3b393; border-radius:8px; background:#fffdf7; padding:12px; display:flex; flex-direction:column; gap:8px}
+.wire .z{background:#f4eee1; border:1px solid #e5d8bd; padding:10px 12px; text-align:center; font-size:13px; color:var(--ink-2); border-radius:4px}
+.wire .z.hi{background:var(--red-soft); border-color:#e3c0ba; color:var(--red); font-weight:700}
+.wire .z.gd{background:var(--gold-soft); border-color:#e6d3a6}
+.wire .z.gr{background:var(--green-soft); border-color:#c3dcc9}
+.wire .split{display:flex; gap:8px}
+.wire .split>div{flex:1}
+
+/* 排版示例 */
+.layout-demo{display:grid; grid-template-columns:1.1fr .9fr; gap:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; box-shadow:var(--shadow); margin:16px 0}
+.layout-demo .l,.layout-demo .r{padding:16px 18px; background:#fff}
+.layout-demo .l{border-right:1px solid var(--line)}
+.layout-demo .r{background:#fbf7ec}
+
+/* 附录 */
+.appendix{margin-top:70px; padding-top:26px; border-top:2px solid var(--ink)}
+.appendix h2{font-size:26px}
+.speedcard{background:#fff; border:2px solid var(--gold); border-radius:10px; padding:4px}
+.speedcard table{box-shadow:none; margin:0}
+.speedcard th{background:var(--gold); color:#fff}
+.footer{margin-top:60px; padding-top:18px; border-top:1px solid var(--line); color:var(--ink-3); font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px}
+
+@media (max-width:820px){
+  .wrap{padding:0 16px 60px}
+  .cover{padding:40px 24px}
+  .cover h1{font-size:38px; letter-spacing:3px}
+  .readcards,.cols,.cols3,.cols4,.layout-demo{grid-template-columns:1fr}
+  .layout-demo .l{border-right:0; border-bottom:1px solid var(--line)}
+  .sec-head h2{font-size:24px}
+  .sec-num{font-size:38px}
+  .ins-pin{margin-left:0}
+}
+
+@page{size:A4; margin:15mm 13mm}
+@media print{
+  body{background:#fff; font-size:10.5pt; line-height:1.7}
+  .topbar,.no-print{display:none!important}
+  .wrap{max-width:none; padding:0}
+  /* 打印时恢复多栏：打印视口约 794px，会误触 820px 的窄屏规则 */
+  .readcards{grid-template-columns:repeat(3,1fr)}
+  .cols{grid-template-columns:1fr 1fr}
+  .cols3{grid-template-columns:repeat(3,1fr)}
+  .cols4{grid-template-columns:repeat(4,1fr)}
+  .layout-demo{grid-template-columns:1.1fr .9fr}
+  .layout-demo .l{border-right:1px solid var(--line); border-bottom:0}
+  .cover{margin:0; min-height:255mm; display:flex; flex-direction:column; justify-content:center;
+    padding:60px 64px; border-radius:0; page-break-after:always;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact}
+  #s1,#s2,#s3,#s4,#s5,#sA,#sB{page-break-before:always}
+  .sec{margin-top:26px; page-break-before:auto}
+  .sec-head{break-after:avoid; page-break-after:avoid}
+  .sec-head h2{font-size:22pt}
+  h3{font-size:14pt; page-break-after:avoid}
+  .card,.ins,.fig,table,pre,.wire,.layout-demo,.good,.bad{break-inside:avoid}
+  table{font-size:9pt}
+  th{font-size:8.5pt}
+  a{color:inherit}
+  .cover h1{font-size:40pt}
+  .footer{page-break-before:avoid}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar no-print">
+  <div class="inner">
+    <div class="brand">分层写作教材 <span style="color:var(--red)">v1.1</span></div>
+    <nav>
+      <a href="#read">读法</a>
+      <a href="#s0">总图</a>
+      <a href="#s1">总汇层</a>
+      <a href="#s2">应用层</a>
+      <a href="#s3">散件归位</a>
+      <a href="#s4">复合指令</a>
+      <a href="#s5">排版三规</a>
+      <a href="#sA">速查卡</a>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+
+<!-- ============ 封面 ============ -->
+<header class="cover" id="top">
+  <div class="seal">家语工程 · 写作规范 · 第一册</div>
+  <h1>分层写作教材</h1>
+  <div class="sub">总汇层 · 应用层 · 散件归位 · 复合指令 · 排版三规 · 复核两层</div>
+  <div class="rule"></div>
+  <p class="lead">顶楼只放结论，二楼只放能跑的步骤，散件按四性归位；<br>复合指令一式一例，版面一屏一事。</p>
+  <div class="meta">v1.1 ｜ 2026-12-14 ｜ 报告汇总员 执笔 ｜ 呈总司令</div>
+</header>
+
+<!-- ============ 读法 ============ -->
+<section class="sec" id="read" style="margin-top:36px">
+  <div class="sec-head">
+    <div class="sec-num">序</div>
+    <h2>这本册子怎么读</h2>
+    <span class="en">HOW TO READ</span>
+  </div>
+  <p>本册只干一件事：<strong>把"文件怎么写、怎么摆、怎么排"讲成大白话</strong>。不靠术语吓人，靠图和例子带路——先给一张看得见的图，再给一段能照抄的式子，最后用"正例／反例"点破。</p>
+
+  <div class="readcards">
+    <div class="readcard">
+      <div class="t">三分钟版</div>
+      <p>只读「〇、总图」与「附录 A 速查卡」，就能跟人讲清这套东西怎么摆。</p>
+      <p><small>适合：听汇报、做决定</small></p>
+    </div>
+    <div class="readcard">
+      <div class="t">半天版</div>
+      <p>加读第一、二、五部分——会写两层、会排版，当天就能照着改一份旧件。</p>
+      <p><small>适合：写材料、出报告</small></p>
+    </div>
+    <div class="readcard">
+      <div class="t">施工版</div>
+      <p>全书通读，重点第三、四部分——会归位、会用七式复合指令。</p>
+      <p><small>适合：动手整理、写例</small></p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h4>体例师承</h4>
+    <p>本册体例师承两本底本：<strong>《分子教材 v5.0》</strong>（先总图、再分卷、每节"一句话＋对比例子"）与<strong>《小分子编程语言教材 v3.11》</strong>（图解为主、能抄的代码、与 PY 对照点破）。本册只借体例，不改其内容；引用处均标原书名。</p>
+    <p style="font-size:14px;color:var(--ink-3)">另：<strong>本册「总汇层」＝文档的顶层（结论＋总图）</strong>，与 12-09《总汇层框架_送法院包》里的运行治理名录（宪法名录·判定链）<em>同名不同物</em>——后者是现役工具，本册一字不动。详见附录 B。</p>
+  </div>
+</section>
+
+<!-- ============ 〇 总图 ============ -->
+<section class="sec" id="s0">
+  <div class="sec-head">
+    <div class="sec-num">〇</div>
+    <h2>总图：一栋三层楼</h2>
+    <span class="en">THE MASTER MAP</span>
+  </div>
+
+  <div class="lead">一套好文档，就是一栋三层楼：顶楼看得见全景，二楼照着能干活，一楼东西各归各位。
+    <small>一句话总纲：顶楼只放结论，二楼只放能跑的步骤，一楼四类四屋。</small>
+  </div>
+
+  <div class="fig">
+    <svg viewBox="0 0 940 470" role="img" aria-label="三层楼总图">
+      <defs>
+        <marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" fill="#6b7d95"/>
+        </marker>
+      </defs>
+      <!-- 地基 -->
+      <rect x="150" y="420" width="640" height="10" fill="#c9bda6"/>
+      <!-- 三楼 -->
+      <rect x="150" y="36" width="640" height="108" fill="#f7edd2" stroke="#b8860b" stroke-width="1.5" rx="4"/>
+      <text x="178" y="70" font-family="serif" font-size="22" font-weight="700" fill="#8a6508">三楼 · 总汇层</text>
+      <text x="178" y="98" font-size="15" fill="#2e4260">只放结论与总图：成不成、是什么、下一步找谁</text>
+      <text x="178" y="122" font-size="13" fill="#6b5a2e">300–600 字 · 1 页 · 1 图 1 表 · ≤3 条指针</text>
+      <text x="770" y="70" text-anchor="end" font-size="26" fill="#b8860b" font-weight="700">结论</text>
+      <!-- 二楼 -->
+      <rect x="150" y="160" width="640" height="108" fill="#e8f3ec" stroke="#2e7d4f" stroke-width="1.5" rx="4"/>
+      <text x="178" y="194" font-family="serif" font-size="22" font-weight="700" fill="#1f5c3b">二楼 · 应用层</text>
+      <text x="178" y="222" font-size="15" fill="#2e4260">只放能跑的步骤与例子：照抄命令、对上期望输出</text>
+      <text x="178" y="246" font-size="13" fill="#4a6b55">每节 1 屏 · ≤7 步 · 1 命令块 · 1 期望</text>
+      <text x="770" y="194" text-anchor="end" font-size="26" fill="#2e7d4f" font-weight="700">步骤</text>
+      <!-- 一楼 -->
+      <rect x="150" y="284" width="640" height="126" fill="#fbf7ec" stroke="#1b2a41" stroke-width="1.5" rx="4"/>
+      <text x="178" y="312" font-family="serif" font-size="22" font-weight="700" fill="#1b2a41">一楼 · 散件库</text>
+      <text x="178" y="336" font-size="14" fill="#63738a">四类四屋，门牌自解释；改不改、能不能动，一眼见</text>
+      <!-- 四间屋 -->
+      <g font-size="14" font-weight="600">
+        <rect x="180" y="350" width="140" height="46" rx="4" fill="#f2ecdf" stroke="#c9bda6"/>
+        <text x="250" y="370" text-anchor="middle" fill="#2e4260">原件</text>
+        <text x="250" y="388" text-anchor="middle" font-size="11" font-weight="400" fill="#63738a">只读 · 证据</text>
+
+        <rect x="336" y="350" width="140" height="46" rx="4" fill="#e3edf7" stroke="#9fb6cf"/>
+        <text x="406" y="370" text-anchor="middle" fill="#1b2a41">现役</text>
+        <text x="406" y="388" text-anchor="middle" font-size="11" font-weight="400" fill="#4a5f78">红线 · 不动</text>
+
+        <rect x="492" y="350" width="140" height="46" rx="4" fill="#fdf0e2" stroke="#e0b98a"/>
+        <text x="562" y="370" text-anchor="middle" fill="#8a4a12">候选</text>
+        <text x="562" y="388" text-anchor="middle" font-size="11" font-weight="400" fill="#8a5a2a">隔离 · 未颁行</text>
+
+        <rect x="648" y="350" width="120" height="46" rx="4" fill="#f4f7e6" stroke="#bccb8f"/>
+        <text x="708" y="370" text-anchor="middle" fill="#4b5f1e">知识</text>
+        <text x="708" y="388" text-anchor="middle" font-size="11" font-weight="400" fill="#667a3a">参考 · 可改</text>
+      </g>
+      <!-- 左右箭头 -->
+      <path d="M108,96 L108,340" stroke="#6b7d95" stroke-width="1.5" marker-end="url(#ar)"/>
+      <text x="96" y="200" font-size="13" fill="#4a5f78" transform="rotate(-90 96 200)" text-anchor="middle">读者：先看顶楼 → 下二楼照做 → 回一楼找件</text>
+      <path d="M832,340 L832,96" stroke="#6b7d95" stroke-width="1.5" marker-end="url(#ar)"/>
+      <text x="846" y="200" font-size="13" fill="#4a5f78" transform="rotate(90 846 200)" text-anchor="middle">作者：细节往下放，结论往上收</text>
+    </svg>
+    <div class="figcap">图 0-1 · 三层楼总图：总汇层、应用层、散件库各管一段，交接只在"指针"处</div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <h4>三句话记住</h4>
+      <ol>
+        <li><strong>顶楼不堆细节</strong>——一页放得下；放不下，就往二楼挪。</li>
+        <li><strong>二楼不许空谈</strong>——每节必有可照抄的命令，与能对上的期望输出。</li>
+        <li><strong>一楼不许混放</strong>——原件、现役、候选、知识，四类四屋，门牌自解释。</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h4>本册数字账（先记四个数）</h4>
+      <table class="tight" style="margin:0; box-shadow:none">
+        <tr><th>层／件</th><th>硬指标</th><th>判合格</th></tr>
+        <tr><td>总汇层</td><td>300–600 字 · 1 页</td><td>30 秒能复述</td></tr>
+        <tr><td>应用层</td><td>每节 1 屏 · ≤7 步</td><td>照抄能出同数</td></tr>
+        <tr><td>散件库</td><td>4 类 4 屋</td><td>三问即归位</td></tr>
+        <tr><td>复合指令</td><td>7 式 · 每式 3 件</td><td>人话＋式子＋结果</td></tr>
+        <tr><td>排版</td><td>3 条规则</td><td>一屏一事、左文右例</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 第一部分 总汇层 ============ -->
+<section class="sec" id="s1">
+  <div class="sec-head">
+    <div class="sec-num">一</div>
+    <h2>总汇层怎么写</h2>
+    <span class="en">THE SUMMARY LAYER</span>
+  </div>
+
+  <div class="lead">总汇层只放三样：结论句、总图、数表；300–600 字、一页装下，细节一律往应用层挪。
+    <small>判合格只有一条：读者 30 秒内能复述"成不成、是什么、下一步找谁"。</small>
+  </div>
+
+  <h3><span class="n">1.1</span>放什么：三样东西，加一条指针</h3>
+  <table>
+    <tr><th style="width:14%">部件</th><th style="width:34%">回答什么问题</th><th style="width:30%">硬指标</th><th>写法要点</th></tr>
+    <tr><td><strong>结论句</strong></td><td>成不成、是什么</td><td>≤40 字，带数或带对象</td><td>动宾结构，一句话说完；不铺垫、不解释</td></tr>
+    <tr><td><strong>总图</strong></td><td>东西之间怎么摆</td><td>1 张，框 ≤7 个</td><td>只画关系，不画流程细节；字 ≤80</td></tr>
+    <tr><td><strong>数表</strong></td><td>关键数是多少</td><td>≤6 行</td><td>一行一个数；带口径、带钉</td></tr>
+    <tr><td><strong>指针</strong></td><td>细节去哪找</td><td>≤3 条</td><td>指到应用层节号或文件名，不指页码</td></tr>
+  </table>
+
+  <h3><span class="n">1.2</span>不放什么：四条红线</h3>
+  <div class="cols">
+    <div class="card"><h4>✕ 四不放</h4>
+      <ul>
+        <li><strong>不放过程</strong>——不写"我们先…然后…"，过程归应用层。</li>
+        <li><strong>不放代码</strong>——一行都不放，代码进应用层。</li>
+        <li><strong>不放逐条证据</strong>——只放结论与钉号，逐条证据进原件区／验证记录。</li>
+        <li><strong>不放第二张图</strong>——图多等于没有图；一张图说清一件事。</li>
+      </ul>
+    </div>
+    <div class="card"><h4>✓ 一条判断</h4>
+      <p>凡是"不看它也不影响结论"的字，都删；凡是"删了结论就站不住"的数，才留下。</p>
+      <p style="font-size:14px;color:var(--ink-3)">删完还超过 800 字，说明这页本来就不该是总汇层——拆到应用层去。</p>
+    </div>
+  </div>
+
+  <h3><span class="n">1.3</span>怎么写：倒着写五步</h3>
+  <div class="cols3">
+    <div class="card"><h4>① 先写结论句</h4><p>动宾结构，带数。例："十万拍跑通，24.6 秒、rc=0。"</p></div>
+    <div class="card"><h4>② 再画总图</h4><p>三层楼或四区图，框不超过 7 个；只画关系，不画细节。</p></div>
+    <div class="card"><h4>③ 再抽数表</h4><p>只留撑得住结论的数；一行一个数，带口径。</p></div>
+    <div class="card"><h4>④ 最后写指针</h4><p>≤3 条，指到应用层节号或文件名。</p></div>
+    <div class="card"><h4>⑤ 删一遍</h4><p>凡"为了…所以…"的解释，全删；副词全删。</p></div>
+    <div class="card" style="background:var(--gold-soft)"><h4>口诀</h4><p>结论—图—数—指针，倒着写；先定读者 30 秒要看什么，再写给他。</p></div>
+  </div>
+
+  <h3><span class="n">1.4</span>多少字：300–600 字是甜区</h3>
+  <table>
+    <tr><th>部件</th><th>建议字数</th><th>上限</th><th>超限怎么办</th></tr>
+    <tr><td>结论句</td><td>30–40 字</td><td>60 字</td><td>砍副词、砍背景</td></tr>
+    <tr><td>总图说明</td><td>20–40 字</td><td>60 字</td><td>说明进图注，不进正文</td></tr>
+    <tr><td>数表</td><td>6 行内</td><td>8 行</td><td>拆表，或把次要行降到应用层</td></tr>
+    <tr><td>指针</td><td>3 条内</td><td>3 条</td><td>合并同类指针</td></tr>
+    <tr><td><strong>合计</strong></td><td><strong>300–600 字</strong></td><td><strong>800 字</strong></td><td><strong>超过就拆到应用层</strong></td></tr>
+  </table>
+  <p style="font-size:14px;color:var(--ink-3)">为什么是 300–600：一页 A4、16–18 号字、行距 1.75，正文 300–600 字加一图一表正好一屏；再多，读者就开始"扫"而不是"读"。</p>
+
+  <h3><span class="n">1.5</span>怎么排版才好看：一页三段式</h3>
+  <div class="cols">
+    <div class="wire" style="border-style:solid">
+      <div class="z hi">结论条（约 25% 页高）—— 28–32px 大字，一句话，带数</div>
+      <div class="z gd" style="flex:1.6">总图（约 45% 页高）—— 一张图，框 ≤7，图注一行</div>
+      <div class="split">
+        <div class="z" style="flex:1.3">数表 ≤6 行（约 30%）</div>
+        <div class="z gr">指针 ≤3 条（约 30%）</div>
+      </div>
+      <div class="z" style="background:#fff;border:0;font-size:12px;color:var(--ink-3)">页脚：细节见应用层 §x</div>
+    </div>
+    <div class="card">
+      <h4>好看四条</h4>
+      <ul>
+        <li><strong>白底深墨字，一个强调色</strong>：强调色只给结论与钉，别处不用。</li>
+        <li><strong>图占半页</strong>：图小了看不清，图大了没字；一页一图。</li>
+        <li><strong>表不超 6 行</strong>：表是"数"，不是"账"；账进附录。</li>
+        <li><strong>页脚必带指针</strong>："细节见应用层 §x"——读者知道下一步去哪。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3><span class="n">1.6</span>正例／反例：同一件事，两种写法</h3>
+  <div class="cols">
+    <div class="good">
+      <span class="tag">✓ 正例（总汇层）</span>
+      <p>"目标：60m／1200t 高达级机甲操作系统，全栈家语（底层到机器码全中文，应用层可借鉴英文函数）。<strong>核心约束（贯穿全系统）：底层全中文；机器码只对应中文；现役件与三锚在未获正式授权前不得改动或替换。</strong>"</p>
+      <p style="font-size:13.5px;color:var(--green)">——摘自《00_总目录.md》（12-09）。两句话讲清"是什么、红线是什么"；分区、逐区说明、三锚哈希全放在下一层，一页刚好。</p>
+    </div>
+    <div class="bad">
+      <span class="tag">✕ 反例（细节堆进总汇层）</span>
+      <p>"我们先改了清道夫，加了环回收，然后编译，先跑 300 拍，又跑 3000 拍，中间发现一个 BUG，改了三行，再跑 3000 万次，终于没崩……"</p>
+      <p style="font-size:13.5px;color:var(--red)">——过程、代码、逐条证据全在，读者抓不住结论。这是应用层甚至"施工日志"的写法，不是总汇层。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h4>自检三问（写完总汇层必答）</h4>
+    <ol>
+      <li>30 秒内，能复述结论吗？</li>
+      <li>一页 A4 放得下吗？放不下就是没删够。</li>
+      <li>细节是不是都在二楼？顶楼只留"指针"，不留"过程"。</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ 第二部分 应用层 ============ -->
+<section class="sec" id="s2">
+  <div class="sec-head">
+    <div class="sec-num">二</div>
+    <h2>应用层怎么写</h2>
+    <span class="en">THE APPLICATION LAYER</span>
+  </div>
+
+  <div class="lead">应用层每节只做一件事：给一段能照抄的步骤，配一个能对上的期望输出。
+    <small>判合格只有一条：一个没跟过这个项目的人，照着抄，能跑出同样的数。</small>
+  </div>
+
+  <h3><span class="n">2.1</span>放什么：五件套，缺一件就不好用</h3>
+  <table>
+    <tr><th style="width:14%">件</th><th style="width:40%">内容</th><th style="width:20%">硬指标</th><th>写法要点</th></tr>
+    <tr><td><strong>目的</strong></td><td>本节做完你会得到什么</td><td>1 句</td><td>写结果，不写动机</td></tr>
+    <tr><td><strong>前置</strong></td><td>环境、权限、输入件</td><td>≤3 条</td><td>写"没有就装／就补"，不写"建议"</td></tr>
+    <tr><td><strong>步骤</strong></td><td>编号，一步一个动作</td><td>≤7 步</td><td>命令原样；一步只做一件事</td></tr>
+    <tr><td><strong>期望</strong></td><td>原样输出或数字</td><td>与命令一一对应</td><td>写"应该看到"，不写"应该成功"</td></tr>
+    <tr><td><strong>排障</strong></td><td>最常见的错与改法</td><td>≤3 条</td><td>看到什么 → 改哪里 → 再跑哪一步</td></tr>
+  </table>
+
+  <h3><span class="n">2.2</span>怎么写：五段式模板</h3>
+  <pre>【我要做什么】一句话，写结果。
+【前置】①… ②… ③…
+【照抄】
+  命令一
+  命令二
+【应该看到】
+  输出一行（原样照录）
+【不对怎么办】①看到什么 → 改哪里 → 再跑哪一步  ②…  ③…</pre>
+  <p>五段的位置不要换：先说结果（让人决定要不要做），再说前置（让人确认能不能做），再给命令（让人照做），再给期望（让人对数），最后给排障（让人自己救自己）。</p>
+
+  <h3><span class="n">2.3</span>让人一眼能照着做：四条硬规</h3>
+  <div class="cols3">
+    <div class="card"><h4>① 命令块灰底等宽</h4><p>命令里不加解释性文字；解释写在命令块外。</p></div>
+    <div class="card"><h4>② 期望输出绿底</h4><p>与命令块一一对应；一个命令块配一个期望块。</p></div>
+    <div class="card"><h4>③ 每节开头一句"得到什么"</h4><p>第一行就写结果，让读者决定要不要往下看。</p></div>
+    <div class="card"><h4>④ 失败分支写三件事</h4><p>看到什么 → 改哪里 → 再跑哪一步；不说"检查一下环境"。</p></div>
+    <div class="card"><h4>⑤ 数字带口径</h4><p>报数必带"哪台机、哪一版、怎么量的"；不吹恒值。</p></div>
+    <div class="card"><h4>⑥ 一步一动作</h4><p>"编译并运行"要拆成两步，别让读者猜。</p></div>
+  </div>
+
+  <h3><span class="n">2.4</span>正例／反例</h3>
+  <div class="cols">
+    <div class="good">
+      <span class="tag">✓ 正例（应用层）</span>
+      <p><strong>【我要做什么】</strong>把"开跑即印"镜像装到司令部，量出开机两段。</p>
+      <p><strong>【前置】</strong>① 镜像件 <code>裸机镜像_开跑即印.img</code>；② 已有 <code>开机分解_两段计时.ps1</code>；③ 可写 <code>F:\vmrun\disk.img</code>。</p>
+      <p><strong>【照抄】</strong>把镜像覆盖到 <code>F:\vmrun\disk.img</code>（或改脚本里的路径）→ 跑 <code>开机分解_两段计时.ps1</code>。</p>
+      <p><strong>【应该看到】</strong>开机引导 X 毫秒 ＋ 算到终行 Y 毫秒（两段分开报）。</p>
+      <p><strong>【不对怎么办】</strong>① 首字节仍是"汇总开印"→ 查镜像是否覆盖成功；② 脚本报错 → 查路径与 PowerShell 版本。</p>
+      <p style="font-size:13px;color:var(--green)">——体例取自《读我.md》（12-07）。每一步都有实物、有期望、有退路。实测数照登：首字节 736–800ms、合计 3796–3815ms（A/B 各 3 跑）。</p>
+    </div>
+    <div class="bad">
+      <span class="tag">✕ 反例（应用层写成空谈）</span>
+      <p>"编译运行一下试试，如果不行就看看环境。"</p>
+      <p style="font-size:13.5px;color:var(--red)">没有命令、没有期望、没有排障——读者只能来问人。应用层的价值，就是"不用问人也能跑出同样的数"。</p>
+      <p style="font-size:13.5px;color:var(--red)">另一种空谈：把总汇层的结论又抄一遍，再加一段背景——既没步骤，也没期望。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h4>应用层也可用"一句话命令"体（引一例）</h4>
+    <p>不是所有应用层都要五段。一条能跑通的复现命令，本身就是最小应用层——但要配"应该看到"：</p>
+    <pre><span class="c"># 读原语编译跑（三令启动报告 12-12 的复现命令）</span>
+编码器_块搬现役.elf 读测乙.家语 &amp;&amp; ./产物.elf   <span class="c"># 应该看到：印「读毕乙」</span></pre>
+    <p style="font-size:14px;color:var(--ink-3)">判据仍是那一条：命令能原样抄、期望能对上、错了知道改哪。</p>
+  </div>
+
+  <div class="card">
+    <h4>自检三问（写完应用层必答）</h4>
+    <ol>
+      <li>命令能原样抄吗？（路径、文件名、参数都写全了吗）</li>
+      <li>期望输出能对上吗？（是"应该看到"，还是"应该成功"？）</li>
+      <li>失败了知道改哪吗？（排障三件事写了吗）</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ 第三部分 散件归位 ============ -->
+<section class="sec" id="s3">
+  <div class="sec-head">
+    <div class="sec-num">三</div>
+    <h2>散件怎么归：四性归位</h2>
+    <span class="en">FOUR NATURES, FOUR ROOMS</span>
+  </div>
+
+  <div class="lead">散件先问三句，再进四间屋：原件只读、现役红线、候选隔离、知识可改。
+    <small>一句话：一件散件进门，先认"性"，再认"屋"，最后认"门牌"——顺序不能反。</small>
+  </div>
+
+  <h3><span class="n">3.1</span>三问归位法</h3>
+  <div class="fig">
+    <svg viewBox="0 0 940 330" role="img" aria-label="三问四路归位图">
+      <defs>
+        <marker id="ar2" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" fill="#6b7d95"/>
+        </marker>
+      </defs>
+      <!-- 起点 -->
+      <rect x="30" y="130" width="150" height="70" rx="8" fill="#f2ecdf" stroke="#c9bda6"/>
+      <text x="105" y="158" text-anchor="middle" font-size="16" font-weight="700" fill="#1b2a41">一件散件</text>
+      <text x="105" y="180" text-anchor="middle" font-size="12" fill="#63738a">文件／压缩包／截图</text>
+
+      <!-- 三问 -->
+      <rect x="250" y="60" width="180" height="210" rx="10" fill="#fbf7ec" stroke="#1b2a41" stroke-width="1.4"/>
+      <text x="340" y="88" text-anchor="middle" font-size="16" font-weight="700" fill="#b23a2e">先问三句</text>
+      <text x="340" y="122" text-anchor="middle" font-size="13.5" fill="#2e4260">Q1 是原始证据吗？</text>
+      <text x="340" y="152" text-anchor="middle" font-size="13.5" fill="#2e4260">Q2 正在服役吗？</text>
+      <text x="340" y="182" text-anchor="middle" font-size="13.5" fill="#2e4260">Q3 等批、未颁行？</text>
+      <text x="340" y="212" text-anchor="middle" font-size="13.5" fill="#2e4260">Q4 只是参考学习？</text>
+      <text x="340" y="246" text-anchor="middle" font-size="11.5" fill="#63738a">问顺序不能反：先证据，再现役</text>
+
+      <!-- 四屋 -->
+      <g font-size="15" font-weight="700">
+        <rect x="520" y="34" width="380" height="52" rx="7" fill="#f2ecdf" stroke="#c9bda6"/>
+        <text x="540" y="58" fill="#2e4260">原件</text>
+        <text x="540" y="76" font-size="11.5" font-weight="400" fill="#63738a">只读 · 证据 · SHA256SUMS</text>
+
+        <rect x="520" y="104" width="380" height="52" rx="7" fill="#e3edf7" stroke="#9fb6cf"/>
+        <text x="540" y="128" fill="#1b2a41">现役</text>
+        <text x="540" y="146" font-size="11.5" font-weight="400" fill="#4a5f78">红线 · 未获授权不得改、不得换锚</text>
+
+        <rect x="520" y="174" width="380" height="52" rx="7" fill="#fdf0e2" stroke="#e0b98a"/>
+        <text x="540" y="198" fill="#8a4a12">候选</text>
+        <text x="540" y="216" font-size="11.5" font-weight="400" fill="#8a5a2a">隔离区可改 · 必带「未颁行」</text>
+
+        <rect x="520" y="244" width="380" height="52" rx="7" fill="#f4f7e6" stroke="#bccb8f"/>
+        <text x="540" y="268" fill="#4b5f1e">知识</text>
+        <text x="540" y="286" font-size="11.5" font-weight="400" fill="#667a3a">参考件可改 · 教材／对照表／设计册</text>
+      </g>
+
+      <!-- 连线 -->
+      <path d="M180,165 L244,165" stroke="#6b7d95" stroke-width="1.5" marker-end="url(#ar2)"/>
+      <path d="M430,110 C470,110 480,60 514,60" stroke="#6b7d95" stroke-width="1.3" fill="none" marker-end="url(#ar2)"/>
+      <path d="M430,150 C470,150 480,130 514,130" stroke="#6b7d95" stroke-width="1.3" fill="none" marker-end="url(#ar2)"/>
+      <path d="M430,190 C470,190 480,200 514,200" stroke="#6b7d95" stroke-width="1.3" fill="none" marker-end="url(#ar2)"/>
+      <path d="M430,230 C470,230 480,270 514,270" stroke="#6b7d95" stroke-width="1.3" fill="none" marker-end="url(#ar2)"/>
+      <text x="468" y="52" font-size="10.5" fill="#63738a">Q1</text>
+      <text x="468" y="142" font-size="10.5" fill="#63738a">Q2</text>
+      <text x="468" y="212" font-size="10.5" fill="#63738a">Q3</text>
+      <text x="468" y="282" font-size="10.5" fill="#63738a">Q4</text>
+    </svg>
+    <div class="figcap">图 0-2 · 三问四路：先问"性"，再进"屋"；问顺序不能反——先证据，再在役</div>
+  </div>
+
+  <h3><span class="n">3.2</span>归位表（本册核心表，贴墙上）</h3>
+  <table>
+    <tr><th style="width:11%">类</th><th style="width:26%">判据（一眼认）</th><th style="width:19%">放哪里</th><th style="width:16%">能否改</th><th style="width:16%">怎么命名</th><th>入口</th></tr>
+    <tr>
+      <td><strong>原件</strong><br><span style="font-size:12px;color:var(--ink-3)">证据</span></td>
+      <td>用户上传的原始件、第三方检验包、原始 zip；带 <code>SHA256SUMS</code>（现役包 83 份照登）</td>
+      <td><code>01_原件_封存只读/</code></td>
+      <td><em>只读</em>，去写权限</td>
+      <td>原名不动；解压件照原结构</td>
+      <td><code>00_只读声明.md</code></td>
+    </tr>
+    <tr>
+      <td><strong>现役</strong><br><span style="font-size:12px;color:var(--ink-3)">在用</span></td>
+      <td>正在跑的系统、颁行件、三锚；动了会坏事</td>
+      <td><code>02_现役_…</code>、<code>06_…</code></td>
+      <td><em>红线</em>：未获授权不得改、不得换锚</td>
+      <td><code>序号_现役_主题</code></td>
+      <td><code>00_整改说明.md</code></td>
+    </tr>
+    <tr>
+      <td><strong>候选</strong><br><span style="font-size:12px;color:var(--ink-3)">未颁行</span></td>
+      <td>隔离施工、待批、未换锚</td>
+      <td><code>03_候选_…_未颁行/</code></td>
+      <td>隔离区内可改</td>
+      <td>名必带「候选」「未颁行」</td>
+      <td><code>00_交付报告.md</code></td>
+    </tr>
+    <tr>
+      <td><strong>知识</strong><br><span style="font-size:12px;color:var(--ink-3)">参考</span></td>
+      <td>设计册、对照表、教材、验证记录</td>
+      <td><code>04_…</code>、<code>05_…</code></td>
+      <td>参考件可改</td>
+      <td><code>主题_版本_日期</code></td>
+      <td><code>00_总览与路线.md</code></td>
+    </tr>
+  </table>
+  <p style="font-size:13.5px;color:var(--ink-3)">门牌实例（照现役体例）：<code>01_原件_封存只读/</code> · <code>02_现役_全中文裸机系统/</code> · <code>03_候选_B0池参数化_未颁行/</code> · <code>04_编译器_中文化改造/</code> · <code>05_系统设计_五册/</code> · <code>06_环回收与自修复/</code>。</p>
+  <pre style="font-size:13px"><span class="c"># 目标目录树（照抄即可用；序号即门牌）</span>
+01_原件_封存只读/          <span class="c"># 证据：只读、SHA256SUMS</span>
+02_现役_全中文裸机系统/     <span class="c"># 在用：红线，未授权不动</span>
+03_候选_B0池参数化_未颁行/   <span class="c"># 待批：隔离区可改</span>
+04_编译器_中文化改造/       <span class="c"># 知识：参考件</span>
+05_系统设计_五册/           <span class="c"># 知识：A–E 五册</span>
+06_环回收与自修复/          <span class="c"># 现役补丁：已验证</span></pre>
+
+  <h3><span class="n">3.3</span>命名规则：五条，一条都不能省</h3>
+  <div class="card">
+    <ol>
+      <li><strong>目录三段式</strong>：<code>序号_性质_主题</code>。例：<code>03_候选_B0池参数化_未颁行</code>。</li>
+      <li><strong>文件四段式</strong>：<code>日期_主题_版本_状态</code>。例：<code>20261213_分层写作教材_v1_0_送审</code>。</li>
+      <li><strong>状态词只用五个</strong>：送审／定版／落槌／候选／作废。不用"最终版""新版""改"这种会过期的词。</li>
+      <li><strong>一件一名，不覆盖</strong>：旧版留痕不删，版本号必升；<code>v1_0 → v1_1</code>，不回改旧件。</li>
+      <li><strong>不静默换名</strong>：改名要留一行"旧名 → 新名"指针；原件永远不改名。</li>
+    </ol>
+  </div>
+
+  <h3><span class="n">3.4</span>四条纪律</h3>
+  <div class="cols3">
+    <div class="card"><h4>① 单份制</h4><p>正本只一份；副本必标「副本」，不另立正本。</p></div>
+    <div class="card"><h4>② 只复制不移动</h4><p>跨区只复制；原件永远只读、永远不动。</p></div>
+    <div class="card"><h4>③ 一件一钉</h4><p>sha256 前 16 位；钉随件走，钉对不上即有一假。</p></div>
+    <div class="card"><h4>④ 归位不改内容</h4><p>归位只挪位置；要改内容，另起版本。</p></div>
+    <div class="card"><h4>⑤ 一件一入口</h4><p>每区一个 <code>00_</code> 入口，说清"这是什么、怎么用"。</p></div>
+    <div class="card"><h4>⑥ 不凭记忆归位</h4><p>拿不准，先查原目录与钉；查无，登记"待归"，不硬塞。</p></div>
+  </div>
+
+  <h3><span class="n">3.5</span>常见错归：五种，都是"省一步"惹的</h3>
+  <table>
+    <tr><th style="width:30%">错归</th><th style="width:35%">后果</th><th>改法</th></tr>
+    <tr><td>候选冒充现役</td><td>别人拿去当真件用，跑出问题找不到根</td><td>目录名必带「未颁行」；入口写明"待批"</td></tr>
+    <tr><td>原件与派生件混放</td><td>证据失真，钉对不上</td><td>原件只读＋<code>SHA256SUMS</code>；派生件另立区</td></tr>
+    <tr><td>知识塞进现役</td><td>现役越来越重，动一处牵全身</td><td>知识另立 <code>04_</code>／<code>05_</code></td></tr>
+    <tr><td>旧版删除</td><td>账断、钉对不上，谁也说不清哪版为准</td><td>留痕不删，版本号升；只作"历史"</td></tr>
+    <tr><td>散件堆在桌面</td><td>找不到、版本乱、重复下载</td><td>先归位再动工；归位不过夜</td></tr>
+  </table>
+
+  <h3><span class="n">3.6</span>整理四步：从"一堆"到"四屋"</h3>
+  <div class="cols4">
+    <div class="card"><h4>① 盘</h4><p>全量列清单：文件名、大小、日期、钉；先盘清，再动手，不凭记忆。</p></div>
+    <div class="card"><h4>② 问</h4><p>逐件过三问，定"性"；拿不准的登记"待归"，不硬塞。</p></div>
+    <div class="card"><h4>③ 归</h4><p>复制到对应屋；原件只读不动；候选必带"未颁行"。</p></div>
+    <div class="card"><h4>④ 验</h4><p>钉对一遍、入口点一遍、旧版留痕一遍；三遍过再收工。</p></div>
+  </div>
+  <p style="font-size:14px;color:var(--ink-3)">口径：一次盘一件，一件归一屋；归位不过夜。盘不清不动手，问不定不归位。</p>
+
+  <div class="card">
+    <h4>自检三问（归位完必答）</h4>
+    <ol>
+      <li>这件是证据、在用、待批，还是参考？——答不上来就别归。</li>
+      <li>门牌（目录名）能自解释吗？——不解释就知道能不能动。</li>
+      <li>动它之前，知道红线在哪吗？——现役与三锚，未授权不动。</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ 第四部分 复合指令 ============ -->
+<section class="sec" id="s4">
+  <div class="sec-head">
+    <div class="sec-num">四</div>
+    <h2>复合指令怎么用：七式，一式一例</h2>
+    <span class="en">COMPOUND INSTRUCTIONS</span>
+  </div>
+
+  <div class="lead">复合指令就是"中文词黏连、字面即义"；已验 7 式，每式记三件：一句人话、一段式子、一个结果。
+    <small>口径：只清已验式，不发明；验判＝连编同钉＋真值逐字节同；报数≠验数。</small>
+  </div>
+
+  <h3><span class="n">4.1</span>口径三条（先立规矩，再看例子）</h3>
+  <div class="cols3">
+    <div class="card"><h4>① 字面即义</h4><p>"取址"＝取（值）＋址（地址）；"存址值上址下"＝存址时值在上、址在下。词怎么念，机器就怎么走。</p></div>
+    <div class="card"><h4>② 不造词、不定义、只划范围</h4><p>只清已验式，不发明新式；新式先小样三验（连编同钉＋真值＋负例）再入单。</p></div>
+    <div class="card"><h4>③ 验判＝连编同钉＋真值逐字节同</h4><p>两窗同钉才算互印；"报数"不等于"验数"，验数要独立复跑。</p></div>
+  </div>
+  <blockquote>第 4 式「调用 调/返」<strong>候小样补钉</strong>——只登记、不教用。本册正文只列已验 7 式，未验的一律不写。</blockquote>
+
+  <h3><span class="n">4.2</span>七式逐式（每式：一句人话＋一段式子＋一个结果）</h3>
+
+  <!-- 1 取址 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">①</div>
+      <div class="ins-name">取址</div>
+      <div class="ins-pin">钉 7db154f7 · v20j 印 65 ✓</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>按地址取值——把箱里某一格的数取出来用。</div>
+<pre>箱 源 64
+推址 源_推 0_加_推 65_存址     <span class="c"># 先在 0 号格放 65</span>
+推址 源_推 0_加_取址_印数       <span class="c"># 再按址取出来印</span></pre>
+      <div class="result">结果：印 65（v20j 实证印 65 ✓）</div>
+      <div class="where">用在哪儿：读样本、回读账簿、按索引取数。</div>
+    </div>
+  </div>
+
+  <!-- 2 存址值上址下 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">②</div>
+      <div class="ins-name">存址值上址下</div>
+      <div class="ins-pin">钉 43c804ea · 跨窗同钉 ✓</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>往地址存值，值在上、址在下——顺序反了就存错格。</div>
+<pre>箱 源 64
+推址 源_推 8_加_推 66_存址      <span class="c"># 址先压、值后压：值在上</span>
+推址 源_推 8_加_取址_印数       <span class="c"># 回读验证</span></pre>
+      <div class="result">结果：印 66（跨窗同钉 ✓）</div>
+      <div class="where">用在哪儿：写样本、落账、填表——凡"往地址写数"都先想这一条。</div>
+    </div>
+  </div>
+
+  <!-- 3 环 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">③</div>
+      <div class="ins-name">环</div>
+      <div class="ins-pin">钉「千万环」· 编 0.19s／跑 0.02s</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>环就是"标＋跳"——标个圈口，干完跳回去，条件到了才出圈。</div>
+<pre>推 0_存 计
+标 环起
+取 计_推 1_加_存 计
+取 计_推 10_减_若负 环起      <span class="c"># 差为负＝还没到 10，跳回</span>
+取 计_印数</pre>
+      <div class="result">结果：印 10（千万环实测：编 0.19s／跑 0.02s）</div>
+      <div class="where">用在哪儿：批量读样、逐拍记账、千万拍长跑。</div>
+    </div>
+  </div>
+
+  <!-- 4 削峰填谷 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">④</div>
+      <div class="ins-name">削峰填谷 8 位</div>
+      <div class="ins-pin">钉 5665a518 · 跨窗同钉 ✓</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>超过 255 的峰削到 255，低于 0 的谷填到 0——8 位不许溢出。</div>
+<pre>箱 甲 64
+箱 乙 64
+推址 甲_推 0_加_推 200_存址
+推址 乙_推 0_加_推 100_存址
+推址 甲_推 0_加_取址_推址 乙_推 0_加_取址_加_存 和   <span class="c"># 和=300</span>
+取 和_推 255_减_若负 谷查      <span class="c"># 超 255？削峰</span>
+推 255_存 和_跳 谷完
+标 谷查
+取 和_若负 谷填               <span class="c"># 低于 0？填谷</span>
+取 和_跳 谷完
+标 谷填
+推 0_存 和
+标 谷完
+取 和_印数</pre>
+      <div class="result">结果：印 255（削峰混音 5665a518 跨窗同钉 ✓；口径 min(255, x+y)）</div>
+      <div class="where">用在哪儿：两路 8 位样本相加、混音防溢出。</div>
+    </div>
+  </div>
+
+  <!-- 5 回读配对16 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">⑤</div>
+      <div class="ins-name">回读配对 16</div>
+      <div class="ins-pin">钉 63bb6888 · 跨窗同钉＋小样＋夹件对拍 PASS ✓</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>写进去多少，回读出来逐对核——16 字节两槽配对，一对都不能差。</div>
+<pre>箱 样 64
+推址 样_推 0_加_推 65_存址
+推址 样_推 8_加_推 66_存址
+推址 样_推 0_加_取址_推 65_减_若零 对甲
+印 "失配@0\n"_停
+标 对甲
+推址 样_推 8_加_取址_推 66_减_若零 对乙
+印 "失配@8\n"_停
+标 对乙
+印 "回读16：两槽全同\n"</pre>
+      <div class="result">结果：印「回读16：两槽全同」（跨窗同钉＋小样＋夹件对拍 PASS ✓）</div>
+      <div class="where">用在哪儿：落盘前自检、混音产物对拍——写完必读一遍，读不出就别往下走。</div>
+    </div>
+  </div>
+
+  <!-- 6 范围签名式 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">⑥</div>
+      <div class="ins-name">范围签名式</div>
+      <div class="ins-pin">钉 7d23faa3 · 划范围即执行 ✓</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>先划范围、挂签名，值落进来才算数——划范围本身就是在执行。</div>
+<pre>箱 界 64
+推址 界_推 0_加_推 0_存址          <span class="c"># 低界</span>
+推址 界_推 8_加_推 255_存址        <span class="c"># 高界</span>
+推址 界_推 16_加_推文 "7d23faa3"_存址  <span class="c"># 签名</span>
+推 200_存 样
+取 样_推址 界_推 0_加_取址_减_若负 出界   <span class="c"># 样−低 ≥0</span>
+推址 界_推 8_加_取址_取 样_减_若负 出界    <span class="c"># 高−样 ≥0</span>
+印 "范围内，签名 7d23faa3\n"_停
+标 出界
+印 "出界\n"</pre>
+      <div class="result">结果：印「范围内，签名 7d23faa3」（划范围即执行 ✓）</div>
+      <div class="where">用在哪儿：8 位样本合法性检查、地址窗口校验、参数入界判定。</div>
+    </div>
+  </div>
+
+  <!-- 7 样入箱链 -->
+  <div class="ins">
+    <div class="ins-head">
+      <div class="ins-num">⑦</div>
+      <div class="ins-name">样入箱链</div>
+      <div class="ins-pin">钉 43c804ea（同②：建在存址上）· 跨窗同钉 ✓</div>
+    </div>
+    <div class="ins-body">
+      <div class="human"><b>一句人话：</b>样本一个接一个入箱，箱里自然成链——下标走一步、地址跟一步。</div>
+<pre>箱 样 64
+推 0_存 i
+标 入链
+取 i_推 3_乘_存 样值
+推址 样_取 i_加_取 样值_存址     <span class="c"># 值在上、址在下</span>
+取 i_推 1_加_存 i
+取 i_推 4_减_若负 入链           <span class="c"># 入 4 个就停</span>
+<span class="c"># 回读：样[0..3] = 0、3、6、9</span></pre>
+      <div class="result">结果：4 个样本入箱成链（跨窗同钉 ✓）</div>
+      <div class="where">用在哪儿：批量采集、分批入箱、逐拍落账。</div>
+    </div>
+  </div>
+
+  <h3><span class="n">4.3</span>七式速查表</h3>
+  <table>
+    <tr><th style="width:15%">式</th><th style="width:24%">一句话</th><th style="width:14%">钉</th><th style="width:20%">结果</th><th>常见误用</th></tr>
+    <tr><td>取址</td><td>按址取值</td><td><code>7db154f7</code></td><td>印 65</td><td>忘了先存值，取回来是空</td></tr>
+    <tr><td>存址值上址下</td><td>值在上、址在下</td><td><code>43c804ea</code></td><td>印 66</td><td>顺序反了，存错格</td></tr>
+    <tr><td>环</td><td>标＋跳</td><td>千万环</td><td>印 10</td><td>出圈条件写错＝死循环</td></tr>
+    <tr><td>削峰填谷 8 位</td><td>削到 255、填到 0</td><td><code>5665a518</code></td><td>印 255</td><td>只削峰不填谷</td></tr>
+    <tr><td>回读配对 16</td><td>写读逐对核</td><td><code>63bb6888</code></td><td>两槽全同</td><td>只写不读，失配不知道</td></tr>
+    <tr><td>范围签名式</td><td>划范围即执行</td><td><code>7d23faa3</code></td><td>范围内</td><td>边界写成开区间，漏边值</td></tr>
+    <tr><td>样入箱链</td><td>样本逐个入箱</td><td><code>43c804ea</code></td><td>4 样本成链</td><td>下标与地址不同步</td></tr>
+  </table>
+
+  <h3><span class="n">4.4</span>用法三条纪律</h3>
+  <div class="cols3">
+    <div class="card"><h4>① 先小样三验，再上大样</h4><p>连编同钉＋真值逐字节同＋负例；三样齐了才敢上 10 兆、上长跑。</p></div>
+    <div class="card"><h4>② 一式一例一钉</h4><p>例与钉随式走；换例子必换钉，拿旧钉冒充新例＝假账。</p></div>
+    <div class="card"><h4>③ 不发明</h4><p>没验过的式子不写进教材；候补（调/返）只登记，不教用。</p></div>
+  </div>
+
+  <div class="card">
+    <h4>自检三问（用复合指令前必答）</h4>
+    <ol>
+      <li>这式验过吗？钉在不在？</li>
+      <li>人话、式子、结果三件齐吗？</li>
+      <li>换例子换钉了吗？——旧钉不能证明新例。</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ 第五部分 排版三规 ============ -->
+<section class="sec" id="s5">
+  <div class="sec-head">
+    <div class="sec-num">五</div>
+    <h2>好看又方便：排版三规</h2>
+    <span class="en">THREE LAYOUT RULES</span>
+  </div>
+
+  <div class="lead">好看靠减法，方便靠规矩；三条就够：一屏一事、左文右例、每节开头一句结论。
+    <small>三条之外都是装饰；装饰可以没有，这三条不能没有。</small>
+  </div>
+
+  <h3><span class="n">5.1</span>规则一：一屏一事</h3>
+  <div class="cols">
+    <div class="card">
+      <h4>怎么讲</h4>
+      <ul>
+        <li>一节只讲一件事，一屏放得下；放不下就拆，不要缩字号。</li>
+        <li>正文 ≤300 字／屏；图或表 ≥1 张／屏；超过两屏必拆。</li>
+        <li>一屏里只允许一个"重点"：要么结论，要么命令，要么数。</li>
+      </ul>
+    </div>
+    <div class="wire">
+      <div class="z hi">一个标题＝一件事</div>
+      <div class="z">≤300 字：结论／要点／口径</div>
+      <div class="z gd">≥1 张图或表</div>
+      <div class="z gr">一个例子或一个结果</div>
+      <div class="z" style="background:#fff;border:0;font-size:12px;color:var(--ink-3)">超过两屏 → 拆成两节</div>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="bad"><span class="tag">✕ 反例</span><p>一节里又讲结论、又讲命令、又讲排障——读者不知道该先看哪，看到一半就跳走。</p></div>
+    <div class="good"><span class="tag">✓ 正例</span><p>本册每节 = 一个结论 + 一张表/图 + 一个例子；节末只留"自检三问"，不再加新话题。</p></div>
+  </div>
+
+  <h3><span class="n">5.2</span>规则二：左文右例</h3>
+  <div class="cols">
+    <div class="card">
+      <h4>怎么讲</h4>
+      <ul>
+        <li>左 55% 讲理：结论、要点、口径；右 45% 放例：命令、输出、截图。</li>
+        <li>屏幕宽时左右并排；打印或窄屏时上下叠，先文后例。</li>
+        <li>左栏 ≤3 条要点；右栏 ≤1 个代码块 + 1 个结果。</li>
+      </ul>
+    </div>
+    <div>
+      <div class="layout-demo">
+        <div class="l">
+          <div style="font-size:12px;color:var(--ink-3);letter-spacing:1px">左 55% · 讲理</div>
+          <p style="font-size:14px;margin:8px 0 4px"><strong>结论：</strong>一式一例，例必带钉。</p>
+          <p style="font-size:12.5px;color:var(--ink-2);margin:0">① 人话 ≤30 字<br>② 式子 ≤8 行<br>③ 结果 1 行</p>
+        </div>
+        <div class="r">
+          <div style="font-size:12px;color:var(--ink-3);letter-spacing:1px">右 45% · 放例</div>
+          <pre style="margin:8px 0 0;font-size:11.5px;padding:10px 12px">箱 源 64
+推址 源_推 0_加_推 65_存址
+推址 源_推 0_加_取址_印数</pre>
+          <div class="result" style="margin-top:6px;font-size:11px">结果：印 65</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="bad"><span class="tag">✕ 反例</span><p>左栏写了 800 字，右栏塞 3 个例子——两边都看不清，等于没有左右。</p></div>
+    <div class="good"><span class="tag">✓ 正例</span><p>左三行结论，右一段式子；视线一左一右就完成一次"懂—抄—对"。</p></div>
+  </div>
+
+  <h3><span class="n">5.3</span>规则三：每节开头一句结论</h3>
+  <div class="cols">
+    <div class="card">
+      <h4>怎么讲</h4>
+      <ul>
+        <li>标题下第一行就是结论，加粗着色；没有结论不开节。</li>
+        <li>结论句 ≤40 字，动宾结构，带数或带对象。</li>
+        <li>结论之后才是"怎么讲"；读者可以只看结论就走。</li>
+      </ul>
+    </div>
+    <div class="card" style="background:var(--red-soft)">
+      <div style="font-size:12px;color:var(--red);letter-spacing:1px;margin-bottom:4px">标题下的第一行</div>
+      <p style="font-size:18px;font-weight:700;color:var(--red);margin:0">总汇层只放三样：结论句、总图、数表；300–600 字、一页装下。</p>
+      <p style="font-size:12.5px;color:var(--ink-3);margin:6px 0 0">——这就是"开头一句结论"：先给答案，再讲理由。</p>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="bad"><span class="tag">✕ 反例</span><p>开头先铺三层背景，结论藏在最后一段——读者读到一半就关了。</p></div>
+    <div class="good"><span class="tag">✓ 正例</span><p>本册每节第一行都是结论；结论之后才是"怎么讲"，读者可以只看结论就走。</p></div>
+  </div>
+
+  <h3><span class="n">5.4</span>三规速查</h3>
+  <table>
+    <tr><th style="width:20%">规则</th><th style="width:30%">一句话</th><th style="width:28%">硬指标</th><th>自检问</th></tr>
+    <tr><td><strong>一屏一事</strong></td><td>一节只讲一件事，一屏放得下</td><td>≤300 字、≥1 图表</td><td>两屏还讲不完？拆。</td></tr>
+    <tr><td><strong>左文右例</strong></td><td>左讲理，右放例</td><td>55:45；左 ≤3 要点</td><td>左右都在抢戏？砍一边。</td></tr>
+    <tr><td><strong>开头一句结论</strong></td><td>标题下第一行就是结论</td><td>≤40 字，带数</td><td>30 秒能复述？不能就重写。</td></tr>
+  </table>
+
+  <h3><span class="n">5.5</span>好看五小则（排版细节，可选）</h3>
+  <div class="cols3">
+    <div class="card"><h4>一个主色＋一个强调色</h4><p>强调色只给结论与钉；别处一律深墨。</p></div>
+    <div class="card"><h4>字号三档就够</h4><p>正文 16–18px，结论 28–32px，注 12–13px；再小读者看不清。</p></div>
+    <div class="card"><h4>行距 1.75</h4><p>中文长句多，密了累眼；1.75 是甜区。</p></div>
+    <div class="card"><h4>表头深底浅字</h4><p>行线只用横线，不用竖线；竖线多，表就"碎"。</p></div>
+    <div class="card"><h4>代码块深一档</h4><p>等宽字 13–14px，行距 1.7；命令与注释分色。</p></div>
+    <div class="card"><h4>留白 ≥24px</h4><p>一页不超过两个色块；色块多，重点就没了。</p></div>
+  </div>
+
+  <h3><span class="n">5.6</span>方便五小则</h3>
+  <div class="cols3">
+    <div class="card"><h4>命令块可复制</h4><p>复制出来能直接跑；别让读者手敲路径。</p></div>
+    <div class="card"><h4>目录带锚点</h4><p>点得动；打印时页码对得上。</p></div>
+    <div class="card"><h4>页脚带指针</h4><p>"上一页／下一页／细节见 §x"，读者不迷路。</p></div>
+    <div class="card"><h4>版本日期写死页眉</h4><p>一眼知道这是哪一版；旧版不冒充新版。</p></div>
+    <div class="card"><h4>术语第一次给人话</h4><p>"钉＝文件指纹前 16 位"；别让人猜。</p></div>
+    <div class="card"><h4>失败分支可执行</h4><p>看到什么 → 改哪里 → 再跑哪一步；不说"检查环境"。</p></div>
+  </div>
+</section>
+
+<!-- ============ 6 复核两层 ============ -->
+<section class="sec" id="s6">
+  <div class="sec-head">
+    <div class="sec-num">6</div>
+    <h2>复核与验判：自检层＋快筛层（快筛非终检）</h2>
+  </div>
+  <p class="lead">一句话：复核不是一层——前面一道<b>自检层</b>（拒编 rc=2），中间一道<b>SSV1 快筛层</b>（非终检），最后才是<b>终检</b>（全量逐字节原钉）。三层各管一段，谁也不能替谁。</p>
+
+  <table>
+    <tr><th style="width:17%">层</th><th style="width:47%">做什么</th><th>证据</th></tr>
+    <tr><td><b>自检层</b></td><td>照编码器切句／取句首／复算三签名／查 48 词表；不在表报「行号＋词＋三签名」，拒编 rc=2</td><td>编码器源 8,751 句句首 0 处不在表；四类负例全报得出；现役 rc 全 0 对照；三锚跑前跑后哈希同</td></tr>
+    <tr><td><b>SSV1 快筛层</b></td><td>3 次定位读、24 字节、零全量；种＝登记钉二进制摘要前 8 字节；LCG Knuth MMIX；回绕三档；加权 3v1＋6v2＋9v3＋win1＋win2＋win3</td><td>位 9/9、区 9/9（暴力反算＋闸器完整钉逐字同）；回绕两例已修；开销 1GiB 229,032×／256MiB 68,487×；24/L 检出率 0.098%／0.262%／0.0070%</td></tr>
+    <tr><td><b>终检</b></td><td>全量逐字节原钉</td><td>三验：连编同钉＋真值逐字节同＋负例</td></tr>
+  </table>
+
+  <div class="fig"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MjAiIGhlaWdodD0iMzIwIiB2aWV3Qm94PSIwIDAgNzIwIDMyMCI+CjxkZWZzPjxzdHlsZT4KICB0ZXh0IHsgZm9udC1mYW1pbHk6ICdOb3RvIFNlcmlmIFNDJywnU29uZ3RpIFNDJyxzZXJpZjsgZmlsbDogIzFGMjMyODsgfQogIC50IHsgZm9udC1zaXplOiAxNXB4OyBmb250LXdlaWdodDogNjAwOyB9CiAgLnMgeyBmb250LXNpemU6IDEyLjVweDsgZmlsbDogIzZGNjc1QzsgfQogIC54IHsgZm9udC1zaXplOiAxMS41cHg7IGZpbGw6ICM2RjY3NUM7IH0KICAuYiB7IGZpbGw6ICNGMUVBREQ7IHN0cm9rZTogI0Q4Q0ZDMDsgc3Ryb2tlLXdpZHRoOiAxLjI7IH0KICAubSB7IGZpbGw6ICM5QzNCMkU7IH0KICAuYSB7IGZpbGw6ICMyRjVENjI7IH0KICAuciB7IGZvbnQtc2l6ZTogMTNweDsgZm9udC13ZWlnaHQ6IDYwMDsgfQo8L3N0eWxlPjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjcyMCIgaGVpZ2h0PSIzMjAiIGZpbGw9IiNGQkY4RjIiLz4KPHRleHQgeD0iMzYwIiB5PSIzNCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9InIiPuWkjeaguOS4ieWxgu+8muiHquajgOWcqOWJje+8jOW/q+etm+WcqOS4re+8jOe7iOajgOWcqOWQjjwvdGV4dD48cmVjdCB4PSI2MCIgeT0iNjIiIHdpZHRoPSIxNjAiIGhlaWdodD0iOTYiIHJ4PSI4IiBjbGFzcz0iYiIvPjx0ZXh0IHg9IjE0MCIgeT0iOTAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGNsYXNzPSJ0Ij7ikaAg6Ieq5qOA5bGCPC90ZXh0Pjx0ZXh0IHg9IjE0MCIgeT0iMTE4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0iciIgZmlsbD0iIzlDM0IyRSI+5ouS57yWIHJjPTI8L3RleHQ+PHRleHQgeD0iMTQwIiB5PSIxNDIiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGNsYXNzPSJ4Ij7lm5vnsbvotJ/kvovlhajmiqXlvpflh7o8L3RleHQ+PHJlY3QgeD0iMjgwIiB5PSI2MiIgd2lkdGg9IjE2MCIgaGVpZ2h0PSI5NiIgcng9IjgiIGNsYXNzPSJiIi8+PHRleHQgeD0iMzYwIiB5PSI5MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9InQiPuKRoSBTU1YxIOW/q+etm+WxgjwvdGV4dD48dGV4dCB4PSIzNjAiIHk9IjExOCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9InIiIGZpbGw9IiNCODg2MEIiPumdnue7iOajgDwvdGV4dD48dGV4dCB4PSIzNjAiIHk9IjE0MiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9IngiPuS9jSA5LznjgIHljLogOS8577yb5YiGL0wg5b6F5Lu2PC90ZXh0PjxyZWN0IHg9IjUwMCIgeT0iNjIiIHdpZHRoPSIxNjAiIGhlaWdodD0iOTYiIHJ4PSI4IiBjbGFzcz0iYiIvPjx0ZXh0IHg9IjU4MCIgeT0iOTAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGNsYXNzPSJ0Ij7ikaIg57uI5qOAPC90ZXh0Pjx0ZXh0IHg9IjU4MCIgeT0iMTE4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0iciIgZmlsbD0iIzJFN0Q0RiI+5YWo6YeP6YCQ5a2X6IqC5Y6f6ZKJPC90ZXh0Pjx0ZXh0IHg9IjU4MCIgeT0iMTQyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+6L+e57yW5ZCM6ZKJ77yL55yf5YC85ZCM77yL6LSf5L6LPC90ZXh0PjxsaW5lIHgxPSIyMjgiIHkxPSIxMTAiIHgyPSIyNjgiIHkyPSIxMTAiIHN0cm9rZT0iIzZGNjc1QyIgc3Ryb2tlLXdpZHRoPSIxLjYiIG1hcmtlci1lbmQ9InVybCgjYXIpIi8+PGxpbmUgeDE9IjQ0OCIgeTE9IjExMCIgeDI9IjQ4OCIgeTI9IjExMCIgc3Ryb2tlPSIjNkY2NzVDIiBzdHJva2Utd2lkdGg9IjEuNiIgbWFya2VyLWVuZD0idXJsKCNhcikiLz48ZGVmcz48bWFya2VyIGlkPSJhciIgbWFya2VyV2lkdGg9IjgiIG1hcmtlckhlaWdodD0iOCIgcmVmWD0iNyIgcmVmWT0iNCIgb3JpZW50PSJhdXRvIj48cGF0aCBkPSJNMCwwIEw4LDQgTDAsOCB6IiBmaWxsPSIjNkY2NzVDIi8+PC9tYXJrZXI+PC9kZWZzPjx0ZXh0IHg9IjM2MCIgeT0iMTkwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0icyI+6Ieq5qOA5bGC77ya54Wn57yW56CB5Zmo5YiH5Y+l77yP5Y+W5Y+l6aaW77yP5aSN566X5LiJ562+5ZCN77yP5p+lIDQ4IOivjeihqO+8m+S4jeWcqOihqOaKpeOAjOihjOWPt++8i+ivje+8i+S4ieetvuWQjeOAjTwvdGV4dD48dGV4dCB4PSIzNjAiIHk9IjIxNCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9InMiPue8lueggeWZqOa6kCA4LDc1MSDlj6Xlj6XpppYgMCDlpITkuI3lnKjooajvvJvnjrDlvbkgcmMg5YWoIDAg5a+554Wn77yb5LiJ6ZSa6LeR5YmN6LeR5ZCO5ZOI5biM5ZCMPC90ZXh0PjxyZWN0IHg9IjYwIiB5PSIyMzIiIHdpZHRoPSI2MDAiIGhlaWdodD0iMzQiIHJ4PSI2IiBmaWxsPSIjRjdFNEUwIiBzdHJva2U9IiNFM0MwQkEiLz48dGV4dCB4PSIzNjAiIHk9IjI1NCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9InMiPuW/q+etm+mdnue7iOajgO+8muenjeWtkOaYr+WFrOW8gOeahOeZu+iusOmSieWJjSA4IOWtl+iKgu+8jOS4ieWkhOaKveeCueWPr+WFiOeul+KAlOKAlOmYsuivr+S4jemYsuaVjDwvdGV4dD48dGV4dCB4PSIzNjAiIHk9IjI5MiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9IngiPuWIhuS4jeW+l+WNleeLrOS9nOmqjOaUtuWIpOaNru+8m+eZu+iusOWJjeWFiOi/h+S4iemqjO+8m+WIhi9MIOW+heS7tuS4jeWGkuensOWbm+WAvOWFqOi/hzwvdGV4dD48L3N2Zz4=" style="width:100%"/><div class="figcap">图 6-1 · 复核三层：自检层拒编 rc=2；SSV1 快筛层非终检（防误不防敌）；终检全量逐字节。</div></div>
+
+  <div class="cols">
+    <div class="card"><h4>快筛非终检：三条硬规矩</h4><p>① 种子是公开的登记钉前 8 字节，三处抽点任何人都能先算——<b>防误不防敌</b>；② 分不得单独作验收判据；③ 登记前先过三验。</p></div>
+    <div class="card"><h4>24/L 检出率</h4><p>随机单字节错：批图匠 0.098%、混音 0.262%、闸器 0.0070%——搬错整件才必炸。所以快筛只筛「搬错件」，不筛「改一字」。</p></div>
+  </div>
+
+  <div class="card" style="margin-top:16px"><h4>挂账，如实登</h4><p>三件 .elf 原件到齐才能四值复算（分／L 待件）；抽件钉 <code>9e71787a50bc5b79</code> 无对应件可核；版本串漏位移／权／种源，补后再升版。</p></div>
+  <p class="src" style="font-size:13.5px;color:var(--ink-3)">出处：《自检层_报错不吭声_12-13/自检说明.md》；《SSV1规格审_12-13》；《三件锤例实测》《开销实测》；《SSV1 勘误并入呈验单_12-14》。</p>
+</section>
+
+<!-- ============ 附录 A 速查卡 ============ -->
+<section class="appendix" id="sA">
+  <div class="sec-head">
+    <div class="sec-num">A</div>
+    <h2>附录 A · 速查卡（撕下来贴墙上）</h2>
+  </div>
+  <div class="speedcard">
+    <table>
+      <tr><th style="width:22%">想要什么</th><th style="width:46%">就这么写</th><th>例</th></tr>
+      <tr><td>写总汇层</td><td>结论句＋总图＋数表＋指针</td><td>300–600 字，1 页</td></tr>
+      <tr><td>写应用层</td><td>目的＋前置＋步骤＋期望＋排障</td><td>每节 1 屏，≤7 步</td></tr>
+      <tr><td>归散件</td><td>三问四屋：原件／现役／候选／知识</td><td>拿不准先登记"待归"</td></tr>
+      <tr><td>用复合指令</td><td>一句人话＋一段式子＋一个结果</td><td>7 式，一式一例一钉</td></tr>
+      <tr><td>排版</td><td>一屏一事、左文右例、开头一句结论</td><td>55:45，≤300 字/屏</td></tr>
+      <tr><td>起文件名</td><td><code>日期_主题_版本_状态</code></td><td><code>20261213_分层写作教材_v1_0_送审</code></td></tr>
+      <tr><td>起目录名</td><td><code>序号_性质_主题</code></td><td><code>03_候选_B0池参数化_未颁行</code></td></tr>
+      <tr><td>判数</td><td>报数≠验数；验数要独立复跑</td><td>连编同钉＋真值逐字节同</td></tr>
+      <tr><td>复核两层</td><td>自检层拒编 rc2＋SSV1 快筛非终检</td><td>四类负例全报、位 9/9</td></tr>
+      <tr><td>底层名表</td><td>声调只落名字；四值 0x31/0x39/0x41/0x49 两两距≥8</td><td>读1址 7/1157/4322</td></tr>
+      <tr><td>取数三形</td><td>谁供偏移：栈残值死／每次新算活／内核 fd 活</td><td>syscall 游标 10M 活</td></tr>
+      <tr><td>口径三改</td><td>净剩 4%（推算）；2.76× 撤销、6.10 次/词；中英对比只留档</td><td>246/303/162 B 不变</td></tr>
+    </table>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <h4>三句话带走</h4>
+    <ol>
+      <li><strong>写：</strong>顶楼只放结论，二楼只放能跑的步骤，一楼四类四屋。</li>
+      <li><strong>用：</strong>复合指令一式一例一钉；没验过的不写，候补只登记。</li>
+      <li><strong>排：</strong>一屏一事、左文右例、每节开头一句结论。</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ 附录 B 口径 ============ -->
+<section class="appendix" id="sB">
+  <div class="sec-head">
+    <div class="sec-num">B</div>
+    <h2>附录 B · 口径与边界</h2>
+  </div>
+
+  <h3>B.1 同名不同物（先说清，免得混）</h3>
+  <table>
+    <tr><th style="width:26%">词</th><th style="width:37%">本册指</th><th>别处指</th></tr>
+    <tr><td>总汇层</td><td>文档的顶层：结论句＋总图＋数表</td><td>12-09《总汇层框架_送法院包》的运行治理名录（宪法名录·判定链），属现役工具</td></tr>
+    <tr><td>应用层</td><td>文档的操作层：步骤＋命令＋期望</td><td>机甲 OS 架构里的"应用层"（应用层可借鉴英文函数），属系统分层</td></tr>
+  </table>
+
+  <h3>B.2 只写教材，不动码、不动锚</h3>
+  <ul>
+    <li>本册不改任何现役件、不换钉、不动三锚；只讲"怎么写、怎么归、怎么排"。</li>
+    <li>册内式子只作讲解；各式验判以原钉为准（<code>7db154f7</code>／<code>43c804ea</code>／<code>5665a518</code>／<code>63bb6888</code>／<code>7d23faa3</code>）。</li>
+    <li>第 4 式「调用 调/返」候小样补钉，只登记、不教用。</li>
+  </ul>
+
+  <h3>B.3 复合指令口径（照录回执）</h3>
+  <blockquote>中文词汇黏连即复合指令、字面即义、不造词不定义只划范围；只清已验式不发明；验判＝连编同钉＋真值逐字节同。</blockquote>
+  <p style="font-size:14px;color:var(--ink-3)">——摘自《回执·复合指令统计单确认_参谋窗_12-12》。</p>
+
+  <h3>B.4 数字口径</h3>
+  <ul>
+    <li>300–600 字、≤7 步、55:45 等为本册<strong>建议值</strong>，可随队伍习惯微调；钉号照录，不吹恒值。</li>
+    <li>"一屏"以 A4／1080p 一屏、16–18 号字、行距 1.75 为口径；换纸张、换字号须重标。</li>
+    <li>换机复跑数会动；报数必带"哪台机、哪一版、怎么量的"。</li>
+    <li><b>存储净剩 4%</b> 是<b>推算</b>（输入：字节账 246／303／162 B，已验）：音符 3.12×／1.40× 密，载体 3 B 贵，两抵净剩 4%；省的净是休止符（18.8 点里 15.5 点）。</li>
+    <li><b>切分 2.76× 已撤销</b>：现役编码器量宽一次、进桶一次，三源 17,249 段实测<b>均 6.10 次「和」比较／词</b>（3B 桶 6.33、6B 6.02、9B 2.5）——桶链排法的价，不是中文的价。</li>
+    <li><b>发射名册 55 行</b>：50 绑定＋预若 4＋预印动 1；发印 30／46 双值；小/大不平声明 11／实写 83，差 72——如实挂，不冒称平。</li>
+    <li>《中英效率对比》18.8% 的结论<b>撤销引用</b>，只作历史留档，不当结论引用。</li>
+  </ul>
+
+  <h3>B.4.1 改判与撤销（12-13）</h3>
+  <table class="tight">
+    <tr><th style="width:26%">旧说法</th><th>改判</th><th style="width:20%">成色</th></tr>
+    <tr><td>存储省 18.8%</td><td><b>净剩 4%</b>：字节账 246 vs 303／162 B 不变；音符 3.12×／1.40× 密；省的净是休止符</td><td>推算（输入已验）</td></tr>
+    <tr><td>切分 2.76×</td><td><b>撤销</b>；换 6.10 次桶内「和」比较／词，约为英文 3×</td><td>已验（实测）</td></tr>
+    <tr><td>「词典切分」</td><td>改称<b>签名表匹配</b>：识别只看长／和／权，词义不参与；49/49 复算全中</td><td>已验（源码行）</td></tr>
+    <tr><td>《中英效率对比》结论</td><td><b>撤销引用</b>，只作历史留档</td><td>—</td></tr>
+  </table>
+
+  <h3>B.5 引用底本</h3>
+  <table class="tight">
+    <tr><th style="width:42%">件</th><th>用在哪</th></tr>
+    <tr><td>《分子教材 v5.0·正名首跑版·分页完成本》</td><td>总图体例、三句话记住、对照体</td></tr>
+    <tr><td>《小分子编程语言教材 v3.11》</td><td>图解为主、能抄的代码、对照点破</td></tr>
+    <tr><td>《回执·复合指令统计单确认_参谋窗_12-12》</td><td>七式名录、钉号、验判口径</td></tr>
+    <tr><td>《00_总目录.md》（12-09）</td><td>总汇层正例、四性分区实例</td></tr>
+    <tr><td>《读我.md》（12-07）</td><td>应用层正例、五段式</td></tr>
+    <tr><td>《三令启动报告_12-12》</td><td>一句话复现命令体</td></tr>
+  </table>
+
+  <h3>B.6 版本志</h3>
+  <table class="tight">
+    <tr><th style="width:14%">版本</th><th style="width:16%">日期</th><th>改动</th></tr>
+    <tr><td>v1.0</td><td>2026-12-13</td><td>初版：五部分＋两附录；7 式各一例；排版三规；只写教材，不动码不动锚。</td></tr>
+    <tr><td>v1.1</td><td>2026-12-14</td><td>升版：加第六部分「复核两层」（自检层＋SSV1 快筛层，快筛非终检）；附录 A 速查卡加四行；B.4 数字口径补四条＋B.4.1 改判与撤销；B.7 挂账、B.8 成色三类；口径三改（18.8→4%、2.76× 撤销、中英对比撤引）。</td></tr>
+  </table>
+
+  <h3>B.7 挂账（如实挂起，不替它裁）</h3>
+  <table class="tight">
+    <tr><th style="width:8%">#</th><th>账</th><th style="width:34%">本书怎么处理</th></tr>
+    <tr><td>1</td><td>发射名册小/大不平：<code>小</code>→发若小、<code>大</code>→发若大 声明 11／实写 83，差 72</td><td>2.0 对拍前回填，不改发射语义；名册如实记</td></tr>
+    <tr><td>2</td><td>7 处撞名历史例外（读址×3／推址×4）</td><td>不回修（动三锚）；新码从第一行用带调名</td></tr>
+    <tr><td>3</td><td>C81 三前置：两流＋算术 ≥2 块探／乙侧 1GiB 时延／块长钳位＋越界非静默</td><td>①只作过渡，不判全尺寸收口</td></tr>
+    <tr><td>4</td><td>SSV1 三件待件：三件 .elf 原件→四值复算／抽件钉 9e71787a 对应件／模板固化</td><td>位／区已验、分／L 待件，不冒称四值全过</td></tr>
+  </table>
+
+  <h3>B.8 成色三类（一件一标，不许混）</h3>
+  <div class="fig"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MjAiIGhlaWdodD0iMjMwIiB2aWV3Qm94PSIwIDAgNzIwIDIzMCI+CjxkZWZzPjxzdHlsZT4KICB0ZXh0IHsgZm9udC1mYW1pbHk6ICdOb3RvIFNlcmlmIFNDJywnU29uZ3RpIFNDJyxzZXJpZjsgZmlsbDogIzFGMjMyODsgfQogIC50IHsgZm9udC1zaXplOiAxNXB4OyBmb250LXdlaWdodDogNjAwOyB9CiAgLnMgeyBmb250LXNpemU6IDEyLjVweDsgZmlsbDogIzZGNjc1QzsgfQogIC54IHsgZm9udC1zaXplOiAxMS41cHg7IGZpbGw6ICM2RjY3NUM7IH0KICAuYiB7IGZpbGw6ICNGMUVBREQ7IHN0cm9rZTogI0Q4Q0ZDMDsgc3Ryb2tlLXdpZHRoOiAxLjI7IH0KICAubSB7IGZpbGw6ICM5QzNCMkU7IH0KICAuYSB7IGZpbGw6ICMyRjVENjI7IH0KICAuciB7IGZvbnQtc2l6ZTogMTNweDsgZm9udC13ZWlnaHQ6IDYwMDsgfQo8L3N0eWxlPjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjcyMCIgaGVpZ2h0PSIyMzAiIGZpbGw9IiNGQkY4RjIiLz4KPHRleHQgeD0iMzYwIiB5PSIzNCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgY2xhc3M9InIiPuaIkOiJsuS4ieexu++8muS4gOS7tuS4gOagh++8jOS4jeiuuOa3tzwvdGV4dD48cmVjdCB4PSI2MCIgeT0iNTgiIHdpZHRoPSIxNjAiIGhlaWdodD0iMTEyIiByeD0iOCIgY2xhc3M9ImIiLz48dGV4dCB4PSIxNDAiIHk9Ijg4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0idCIgZmlsbD0iIzJFN0Q0RiI+44CQ5bey6aqM44CRPC90ZXh0Pjx0ZXh0IHg9IjE0MCIgeT0iMTIwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+5pyJ5a6e5rWL6K6w5b2V77yM5Lqn54mp5LiO6ZSa77yP55yf5YC86YCQ5a2X6IqC5ZCMPC90ZXh0Pjx0ZXh0IHg9IjE0MCIgeT0iMTQ0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+5Lik56qX5ZCM6ZKJ5Li65pyA5by677yb5Y2V56qX5rOo5piO6LCB6LeRPC90ZXh0PjxyZWN0IHg9IjI4MCIgeT0iNTgiIHdpZHRoPSIxNjAiIGhlaWdodD0iMTEyIiByeD0iOCIgY2xhc3M9ImIiLz48dGV4dCB4PSIzNjAiIHk9Ijg4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0idCIgZmlsbD0iIzJGNUQ2MiI+44CQ5pys5YaM56uL5LmJ44CRPC90ZXh0Pjx0ZXh0IHg9IjM2MCIgeT0iMTIwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+5pWZ5a2m5b2S57qz55qE5ZCN55uu77yP6KeE5YiZ77yM5bqT5YaF5peg5q2k5LiT5ZCNPC90ZXh0Pjx0ZXh0IHg9IjM2MCIgeT0iMTQ0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+5LiN6IO95b2T6KeE5a6a5byV55SoPC90ZXh0PjxyZWN0IHg9IjUwMCIgeT0iNTgiIHdpZHRoPSIxNjAiIGhlaWdodD0iMTEyIiByeD0iOCIgY2xhc3M9ImIiLz48dGV4dCB4PSI1ODAiIHk9Ijg4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0idCIgZmlsbD0iI0I4ODYwQiI+44CQ5o6o566X44CRPC90ZXh0Pjx0ZXh0IHg9IjU4MCIgeT0iMTIwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+55Sx5a6e5rWL5pWw566X5Ye655qE5rS+55Sf5pWwPC90ZXh0Pjx0ZXh0IHg9IjU4MCIgeT0iMTQ0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0ieCI+5LiN6IO95b2T5a6e5rWL5byV55So77yM6aG75bim6L6T5YWl5pWwPC90ZXh0Pjx0ZXh0IHg9IjM2MCIgeT0iMjAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBjbGFzcz0icyI+5ZCM5LiA5Y+l5pei5pyJ5a6e5rWL5Y+I5pyJ5o6o566X77ya5ouG5oiQ5Lik5Y+l77yM5oiW5qCH44CM5o6o566X77yI6L6T5YWl77ya4oCm77yJ44CN77yb5oyC6LSm5LiN5piv5oiQ6Imy77yM5Y2V5YiXPC90ZXh0Pjwvc3ZnPg==" style="width:100%"/><div class="figcap">图 B-1 · 成色三类：已验／本册立义／推算；挂账不是成色，单列。</div></div>
+  <ul>
+    <li><b>【已验】</b>：有实测记录，产物与锚／真值逐字节同（两窗同钉为最强；单窗注明谁跑）。</li>
+    <li><b>【本册立义】</b>：教学归纳的名目／规则，库内无此专名或未颁行，不能当规定引用。</li>
+    <li><b>【推算】</b>：由实测数算出的派生数（净剩／倍数／外推），不是独立实测，须带输入数。</li>
+  </ul>
+  <p style="font-size:14px;color:var(--ink-3)">同一句既有实测又有推算：拆成两句，或标「推算（输入：…）」。例：「存储净剩 4%」是推算（输入 246／303／162 B 已验），不得写成「实测省 4%」。</p>
+</section>
+
+<div class="footer">
+  <div>分层写作教材 v1.1 · 报告汇总员 · 2026-12-14</div>
+  <div>顶楼只放结论 · 二楼只放能跑的步骤 · 一楼四类四屋 · 一式一例一钉 · 一屏一事</div>
+</div>
+
+</div>
+</body>
+</html>
+<!-- 注：部分内容可能由AI生成 -->

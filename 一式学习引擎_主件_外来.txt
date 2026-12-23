@@ -1,0 +1,57 @@
+「小式听令：喂断言，bye 收兵；考题直说」say。
+「权」book。「序」book。
+label 流。
+ask。
+set 句。
+get 句 「bye」 same if goto 忆 else。
+get 句 pairs set 壬。
+get 壬 count set 癸。
+〇 set 丙。
+label 积。
+「权」 get 壬 get 丙 pick 200 put。
+get 丙 bump set 丙。
+get 丙 get 癸 lt if goto 积 else。
+「权」 keys set 壬。
+get 壬 count set 癸。
+〇 set 丙。
+label 衰。
+「权」 get 壬 get 丙 pick peek 9 mul 10 div 50 4000 clamp set 卯。
+「权」 get 壬 get 丙 pick get 卯 lay。
+get 丙 bump set 丙。
+get 丙 get 癸 lt if goto 衰 else。
+「序」 get 句 1 put。
+goto 流。
+label 忆。
+ask。
+set 句。
+get 句 pairs set 壬。
+「问对」 book。
+get 壬 count set 癸。
+〇 set 丙。
+label 砌。
+「权」 get 壬 get 丙 pick has if goto 甲 else goto 乙。
+label 甲。
+「问对」 get 壬 get 丙 pick 1 put。
+label 乙。
+get 丙 bump set 丙。
+get 丙 get 癸 lt if goto 砌 else。
+「序」 keys set 辛。
+get 辛 count set 丁。
+〇 set 戊。〇 set 己。「」 set 庚。
+label 评。
+get 辛 get 戊 pick set 子。
+get 子 pairs set 丑。
+get 丑 count set 癸。
+〇 set 寅。〇 set 卯。
+label 加。
+「问对」 get 丑 get 寅 pick has if goto 添 else goto 步。
+label 添。
+「权」 get 丑 get 寅 pick peek get 卯 add set 卯。
+label 步。
+get 寅 bump set 寅。
+get 寅 get 癸 lt if goto 加 else。
+get 己 get 卯 lt if get 子 set 庚 get 卯 set 己 else。
+get 戊 bump set 戊。
+get 戊 get 丁 lt if goto 评 else。
+「忆得：」 get 庚 cat 「‖分=」 cat get 己 cat say。
+halt。
