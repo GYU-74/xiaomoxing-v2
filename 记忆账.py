@@ -28,6 +28,18 @@ import time
 快照每 = 500
 
 
+def _规维(反馈):
+    """外部反馈 → 维表。维名归一（strip+casefold），免得 'Color' 与 'color' 对不上同一维。"""
+    try:
+        if isinstance(反馈, dict):
+            return {str(k).strip().casefold(): float(v) for k, v in 反馈.items()}
+        if isinstance(反馈, (list, tuple)):
+            return {"d%d" % i: float(v) for i, v in enumerate(反馈)}
+    except (TypeError, ValueError):
+        return {}
+    return {}
+
+
 def sha16(文):
     return hashlib.sha256(str(文 or "").encode("utf-8")).hexdigest()[:16]
 
@@ -218,6 +230,15 @@ class 记忆账:
             if 记 and self.已写行数 % 快照每 == 0:
                 self._写快照()      # 快照的 日志行数/入流数 与已写入的行严格对齐
             return dict(行)
+
+    def 入流外部(self, 文, 反馈, 权=1.0):
+        """外部模型的反馈并进同一份账（只留通路，不绑定具体模型）。
+
+        `反馈` 可为 {维名: 值} 或稠密向量 [v0, v1, ...]。
+        只借反馈、不借推理：外部权重不进账，进账的只有这一条反馈；
+        源=外部，抛掉之后仍能追到"这条维最初是谁带来的"。
+        """
+        return self.入流(文, 源="外部", 权=权, 维=_规维(反馈))
 
     def 入流批量(self, 文表, 源="榜样", 权=1.0, 维=None):
         """一次进多条（训练一片一拍一条），返回真正入账的条数。"""
