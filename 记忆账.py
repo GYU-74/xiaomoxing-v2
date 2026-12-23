@@ -182,6 +182,21 @@ class 记忆账:
         }])
         return {"拍": int(self.宿主.机.拍)}
 
+    def _一拍多(self, 行们):
+        """并列式：同一拍内多条入流，谁也不吞谁（不合成总分）。"""
+        批 = []
+        for d in 行们:
+            文 = str(d.get("文") or "")
+            if not 文.strip():
+                continue
+            批.append({"文": 文, "题": str(d.get("题") or 自动题(文)),
+                       "极": 1 if int(d.get("极", 1) or 1) >= 0 else -1,
+                       "源": str(d.get("源") or "真人"),
+                       "权": float(d.get("权", 1.0)),
+                       "维": d.get("维") or {}})
+        self.一式.外部拍(批)
+        return {"拍": int(self.宿主.机.拍)}
+
     def _记索引(self, 行, 计总数=True):
         文 = str(行.get("文") or "")
         if not 文.strip():
@@ -230,6 +245,34 @@ class 记忆账:
             if 记 and self.已写行数 % 快照每 == 0:
                 self._写快照()      # 快照的 日志行数/入流数 与已写入的行严格对齐
             return dict(行)
+
+    def 入流并列式(self, 文, 式子表, 源="助手", 权=1.0):
+        """一轮凝练成一条并列式：多个子式同拍入流，互不吞并。
+
+        `式子表` = [{"文":…, "题":…, "极":±1, "权":…, "维":{…}}, …]
+        并列式不合成总分：每个子式各自进账，同拍表示"它们是同一轮里的并列项"。
+        """
+        式子 = list(式子表 or [])
+        if not 式子:
+            raise ValueError("并列式至少要有一个子式")
+        行们 = []
+        for 子 in 式子:
+            文k = str(子.get("文") or 文)
+            行们.append({"文": 文k, "题": str(子.get("题") or 自动题(文k)),
+                         "极": int(子.get("极", 1) or 1), "源": str(子.get("源") or 源),
+                         "权": float(子.get("权", 权)), "维": 子.get("维"),
+                         "时": int(time.time())})
+        with self._锁:
+            r = self._一拍多(行们)
+            for 行 in 行们:
+                行["拍"] = r["拍"]
+                self._记索引(行)
+                self.已写行数 += 1
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+            if self.已写行数 % 快照每 == 0:
+                self._写快照()
+        return {"拍": r["拍"], "条数": len(行们), "式子": [x["文"] for x in 行们]}
 
     def 入流外部(self, 文, 反馈, 权=1.0):
         """外部模型的反馈并进同一份账（只留通路，不绑定具体模型）。
