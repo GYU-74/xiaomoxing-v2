@@ -138,10 +138,10 @@ class 宿主:
         self._rules = [(n, self.编译(c)) for n, c in env["律"].items()]
 
     # ---- 内建函数（通用机部分；语义件在主件） ----
-    def 造断言(self, 文="", 题="", 极=1, 源="虚", 权=1.0, 生=0, 印证=0, 态="活", 合自="", 判=""):
+    def 造断言(self, 文="", 题="", 极=1, 源="虚", 权=1.0, 生=0, 印证=0, 态="活", 合自="", 判="", 维=None):
         return Dot({"文": 文, "题": 题, "极": 1 if 极 >= 0 else -1, "源": 源,
                     "权": float(权), "生": 生, "印证": 印证, "态": 态,
-                    "合自": 合自, "判": 判})
+                    "合自": 合自, "判": 判, "维": dict(维) if isinstance(维, dict) else {}})
 
     def 分子(self, 文):
         s = "".join(ch for ch in 文 if not ch.isspace())
@@ -250,6 +250,20 @@ class 宿主:
         B = self.代表(b) if isinstance(b, list) else b
         return sorted(set(self.分子(A.文)) & set(self.分子(B.文)))
 
+    def 并维(self, a, b):
+        """混文的维＝两端维并集（每维取最大）：自输入事件与外部事件同构。"""
+        A = self.代表(a) if isinstance(a, list) else a
+        B = self.代表(b) if isinstance(b, list) else b
+        va = getattr(A, "维", None) or {}
+        vb = getattr(B, "维", None) or {}
+        out = dict(va)
+        for k, v in vb.items():
+            try:
+                out[k] = max(float(out.get(k, 0) or 0), float(v or 0))
+            except Exception:
+                out.setdefault(k, v)
+        return out
+
     def 混文(self, a, b):
         """节点替换（v5）：公共前缀 + A 的首字分歧 + B 的余部——
         「水往低处流」×「水往高处爬」→「水往低处爬」；切不出时前半+后半。
@@ -341,6 +355,7 @@ class 宿主:
             # 混自·荒诞内建
             "共节": self.共节, "混文": self.混文, "混权": self.混权,
             "混签": self.混签, "无同签": self.无同签, "差": self.差, "互斥": self.互斥,
+            "并维": self.并维,
             # v5.2 判序与混文闸（通用机层，口径在主件）
             "有锚": self.有锚, "无锚": self.无锚,
             "混长": self.混长, "禁混": self.禁混, "非禁混": self.非禁混,

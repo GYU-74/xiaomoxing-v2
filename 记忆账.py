@@ -166,6 +166,7 @@ class 记忆账:
             "极": 1 if int(d.get("极", 1) or 1) >= 0 else -1,
             "源": str(d.get("源") or "真人"),
             "权": float(d.get("权", 1.0)),
+            "维": d.get("维") or {},
         }])
         return {"拍": int(self.宿主.机.拍)}
 
@@ -301,6 +302,9 @@ class 记忆账:
         return {"文": 文, "sha16": sha16(文),
                 "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
                 "位": 位, "在上链": 在上链, "链上数": 链上数, "根权": round(根权, 6),
+                "维数": (sum(1 for v in ((getattr(末, "维", None) or {}) if 末 is not None else {}).values()
+                           if float(v or 0) > 0)),
+                "维表": dict(getattr(末, "维", None) or {}) if 末 is not None else {},
                 "无尺": bool(末 is not None and 根权 <= 0),
                 "在册": bool(活) or (文 in self.索引),   # 断言可被忘，账（日志）不丢
                 "态": 末.态 if 末 else "未入流",
