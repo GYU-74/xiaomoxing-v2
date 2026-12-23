@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 import time
@@ -239,8 +240,28 @@ class 记忆账:
             活 = [a for a in self.宿主.缓 if a.文 == 文]
             印 = self.索引.get(文) or {}
             末 = 活[-1] if 活 else None   # 同句多次入流：以最末一条断言语为准（两源只叠拍序，不覆盖账）
+            # 位＝相对“那把尺”的量级（判据 CG2）。尺＝全局真源里权最大的那条（第一天/第一次命名）。
+            # 不是新算的比较：一式睡窗每一步都在比权；这里只是把“离根多远”读出来。
+            # 根在自己那里：根权/根权=1 → floor(log10 1)=0 → 恒为 0 位，权涨多大都不动。
+            位 = None
+            尺比 = None
+            根权 = 0.0
+            根文 = None
+            根生 = None
+            for a in self.宿主.缓:
+                if a.源 == "真" and a.态 == "活" and (根生 is None or a.生 < 根生):
+                    根文, 根生 = a.文, a.生       # 第一天／第一次命名：最早的那条真源
+            if 根文 is not None:
+                for k in self.宿主.对(根文):       # 同一量纲：都取 W 上的分子对权和
+                    if k in W:
+                        根权 += float(W[k].权)
+            if 根权 > 0 and 权 > 0:
+                尺比 = round(根权 / 权, 6)
+                # 位 n ⇔ 本条/根 ∈ [10^-n, 10^-(n-1))：恰为 10 的幂时取该幂（减 epsilon 防进位）
+                位 = 0 if 权 >= 根权 else max(1, int(math.ceil(math.log10(尺比) - 1e-9)))
         return {"文": 文, "sha16": sha16(文),
                 "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
+                "位": 位, "尺比": 尺比, "无尺": bool(末 is not None and 尺比 is None),
                 "在册": bool(活),
                 "态": 末.态 if 末 else "未入流",
                 "源": 末.源 if 末 else (印.get("源") or ""),
