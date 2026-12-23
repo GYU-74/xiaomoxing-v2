@@ -396,7 +396,7 @@ class Cell:
     # r71 声明：新增 nest(老本)字段。老本是真实转账存量,非凭空补能;储出多少老本进多少。
     # snapshot/restore 走 __slots__ 通用循环,老本自动入档随断点携带。
     __slots__ = ("i", "body", "x", "y", "reserve", "alive", "traces", "srcset",
-                 "born", "died", "parent", "gen", "w", "nest", "wb")
+                 "born", "died", "parent", "gen", "w", "nest", "wb", "fingerprint")
     def __init__(self, i, rng, env):
         self.i = i; self.body = "I("
         self.x = rng.uniform(0, env["场"]["边界"]); self.y = rng.uniform(0, env["场"]["边界"])
@@ -405,6 +405,7 @@ class Cell:
         self.traces = []; self.srcset = set()
         self.born = 0; self.died = None; self.parent = None; self.gen = 0; self.w = 1.0
         self.wb = 0.0   # 工作备忘 Δw：逐事件挂/退，退场即淡出，永不写回基础权 w
+        self.fingerprint = sha16(self.body)   # CG3 代际指纹：出生时定，此后身体变不改它
     def head(self): return self.traces[-1]["head"] if self.traces else sha16(self.body)
 
 def _dot_src(s, manifest):
@@ -678,7 +679,10 @@ class Sim:
                 if dd["份"] > 0: self.cnt["absorptions"] += 1
                 self.cnt["bites"] += dd["字节"]
                 if str(dd["源"]).startswith("F"): self.cnt["frags_picked"] += 1
-            elif name == "repro": self.rec.setdefault(name, []).append(dd); self.cnt["fissions"] += 1
+            elif name == "repro":
+                dd["母纹"] = sha16(self.cells[dd["母"]].body)
+                dd["女纹"] = sha16(self.cells[dd["女"]].body)
+                self.rec.setdefault(name, []).append(dd); self.cnt["fissions"] += 1
             else: self.rec.setdefault(name, []).append(dd)
             return True
         if key == "痕":
@@ -919,7 +923,8 @@ class Sim:
             d.nest = float(kv.get("老本", 0.0))   # r71 融合/裂殖老本随母转账,不凭空生
             d.gen = int(kv["代"]); d.parent = kv.get("母"); d.born = self.ev
             d.w = float(kv.get("权", 1.0))
-            self.cells.append(d); ctx["新"] = Dot({"i": d.i}); ctx["_newcell"] = d
+            d.fingerprint = sha16(d.body)   # CG3 代际指纹：逻辑全量继承后可逐代比对
+            self.cells.append(d); ctx["新"] = Dot({"i": d.i, "纹": d.fingerprint}); ctx["_newcell"] = d
         elif kind == "碎":
             body = kv.get("身", ctx.get("身", ""))
             kou = int(kv.get("口", 64)); bsha = sha16(body)
@@ -978,7 +983,11 @@ def restore(sim, st):
     sim.cells = []
     for d in st["cells"]:
         c = object.__new__(Cell)
-        for k in Cell.__slots__: setattr(c, k, d[k])
+        for k in Cell.__slots__:
+            if k == "fingerprint" and k not in d:
+                c.fingerprint = sha16(c.body)   # 旧断点无指纹：按当时身体补
+            else:
+                setattr(c, k, d[k])
         c.srcset = set(d["srcset"])
         sim.cells.append(c)
     return sim
