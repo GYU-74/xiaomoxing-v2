@@ -318,6 +318,7 @@ def config_bytes(raw):
     cfg = json.loads(raw.decode("utf-8-sig"))
     cfg["令牌"] = ""
     cfg["已签卡"] = []
+    cfg.setdefault("后台抓取", {"开": True, "间隔秒": 60})
     return (json.dumps(cfg, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
