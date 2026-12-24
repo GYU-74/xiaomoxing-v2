@@ -1049,6 +1049,58 @@ def parse_local_tool_request(text, enabled=True):
     return None
 
 
+# 判据 CX：语义意图原型（数据，不是阈值）；用最近邻相对大小决定是否联网。
+语义联网原型 = [
+    "最新消息是什么", "现在网上有什么新消息", "今天的实时天气怎么样",
+    "帮我查一下最新的资料", "最近发布了什么新版本", "网上大家对这件事怎么说",
+    "有什么新进展和新动态", "现在的最新情况如何", "刚刚发生了什么新闻",
+]
+语义本地原型 = [
+    "编程是什么", "解释一下这个概念", "我们刚才聊到哪里了",
+    "你还记得我之前说过的话吗", "帮我总结一下我们的对话", "写一段代码",
+    "讲个笑话", "小模型的工作原理是什么", "记住这件事", "我们刚才聊的内容是什么",
+]
+
+
+def _语义查网意图(text):
+    """用现有权重库句向量比较两组原型最近邻；联网更近才返回检索意图（判据 CX）。"""
+    try:
+        import 句向量
+        if not 句向量.可用():
+            return None
+        问 = str(text or "").strip()
+        if not 问:
+            return None
+        联 = 句向量.近邻(问, 语义联网原型, 前=1)
+        本 = 句向量.近邻(问, 语义本地原型, 前=1)
+        if not 联 or not 本:
+            return None
+        s联, p联 = 联[0]
+        s本, p本 = 本[0]
+        if s联 <= s本:
+            return None
+        q = re.sub(r"^(?:请问|帮我|麻烦|能不能|可以|我想知道|告诉我)\s*[，,：:]?\s*",
+                   "", 问).strip(" ：:，,。.?？!！")
+        if len(q) < 2:
+            return None
+        return {"action": "web_research", "query": q[:500], "question": q[:500],
+                "explicit": False,
+                "reason": "语义意图：联网原型 %s(%.3f) > 本地原型 %s(%.3f)" % (
+                    p联, s联, p本, s本)}
+    except Exception:
+        return None
+
+
+def infer_local_tool_request(text, enabled=True):
+    """本地工具意图总入口：显式/规则优先，没命中再由语义意图层判断（判据 CX）。"""
+    if not enabled:
+        return None
+    parsed = parse_local_tool_request(text, enabled=True)
+    if parsed is not None:
+        return parsed
+    return _语义查网意图(text)
+
+
 def format_knowledge_context(knowledge):
     """把只读命中格式化为外部 API 上下文；剥离本机路径，只留层文件名。"""
     if not isinstance(knowledge, dict):

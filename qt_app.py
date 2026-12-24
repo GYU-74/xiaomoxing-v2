@@ -42,7 +42,8 @@ from group_chat import (DEFAULT_LOCAL_ID, CancelToken, GroupError, GroupStopped,
                         GroupStore, build_context, default_config_path,
                         generate_external, host_plan, normalize_member,
                         review_summary, revise_summary, test_external_connection,
-                        research_external, parse_local_tool_request, LOCAL_TOOL_HELP,
+                        research_external, parse_local_tool_request, infer_local_tool_request,
+                        LOCAL_TOOL_HELP,
                         format_knowledge_context)
 import chat_attachments
 import connected_sources
@@ -4621,7 +4622,7 @@ print('已生成 验收摘要.csv 和 说明.md')
                                                 "/search ", "/fetch "))
                     and not use_tools):
                 raise GroupError("联网工具未开启：点输入框下方「工具」勾选“联网搜索 / 读取网页”后再试。")
-            parsed = parse_local_tool_request(prompt, enabled=use_tools)
+            parsed = infer_local_tool_request(prompt, enabled=use_tools)
             tool_materials, tool_events, tool_notices = [], [], []
             if parsed:
                 tool_materials, tool_events, tool_notices = self._local_web_materials(parsed, prompt)
