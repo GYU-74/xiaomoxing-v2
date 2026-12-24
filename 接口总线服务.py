@@ -41,7 +41,7 @@
   流式：/对话/流式 返回 text/event-stream，每句一条 event
 ──────────────────────────────────────────────────────
 """
-import sys, os, json, time, gzip, glob, re, threading, statistics, hashlib, urllib.request, urllib.error
+import sys, os, json, time, gzip, glob, re, threading, statistics, hashlib, math, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 import importlib.util
@@ -502,6 +502,47 @@ def _排名键(h):
     return tuple(键)
 
 
+def _先分解(text):
+    """判据 DB：先分解后判断。入口先经膜出维（场外五维 + 权重库文维），再检索/比维。"""
+    try:
+        import 膜 as 膜模块
+        f = 膜模块.膜(_记账(), DATA)
+        r, 因 = f.入(str(text or "").encode("utf-8"), "文")
+        if r and isinstance(r.get("维"), dict) and r["维"]:
+            return dict(r["维"]), "膜.入"
+        return {}, (因 or "未出维")
+    except Exception as e:
+        return {}, "%s: %s" % (type(e).__name__, e)
+
+
+def 组合维(问维, 候维们):
+    """判据 DC：高维向量组合 y = Σ α_i·v_i，α = softmax(维比均值)。
+
+    输出仍是向量（维名→值），不塌成标量；Σα=1。softmax 减最大值只为数值稳定，不是新阈值。
+    """
+    候维们 = [v if isinstance(v, dict) else {} for v in (候维们 or [])]
+    if not 候维们:
+        return {}, []
+    键 = set()
+    for v in 候维们:
+        键 |= set(v)
+    if not 键:                      # 候选都没带维：以问自身为当前表征（不塌、不编造）
+        return dict(问维 or {}), []
+    相似 = []
+    for v in 候维们:
+        b = 维比(问维 or {}, v)
+        相似.append(sum(b.values()) / len(b) if b else 0.0)
+    顶 = max(相似)
+    exps = [math.exp(s - 顶) for s in 相似]
+    总 = sum(exps) or 1.0
+    α = [e / 总 for e in exps]
+    y = {}
+    for k in sorted(键):
+        y[k] = sum(α[i] * float(候维们[i].get(k, 0.0) or 0.0) for i in range(len(候维们)))
+    return ({k: round(v, 6) for k, v in y.items()},
+            [{"权重": round(a, 6), "相似": round(s, 6)} for a, s in zip(α, 相似)])
+
+
 def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
     """判据 CY：单聊新要求立即进同一份记忆账（事件流），不等工具/旧轮跑完。"""
     text = str(text or "").strip()
@@ -528,19 +569,9 @@ def chat_query(text, 临时材料=None):
         return {"答": "…", "命": [], "层": []}, 200
     try:
         mr = _load_mr()
-        网页命中 = []
-        if 临时材料:
-            网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)
-        命中 = []
-        层 = []
-        if text.strip():
-            # 多取候选再按并列层重排（判据 CE4），同层用分子链原分兜底
-            r = mr.天花板检索(text.strip(), os.path.join(DATA, "分子链库"), top=9)
-            命中 = r.get("命中", [])
-            层 = r.get("层", [])
-        for h in 命中:
-            h["并列权"] = 并列权_语料(text, h.get("句", ""))
-        # 判据 CF（CE4 主序不变）：提问入流→读W 出证；向量/账权只作后续并列维
+        # 判据 DB：先分解后判断——入口先分解出维表，再检索/比维；分解空才回落旧维表。
+        分解维 = {}
+        分解源 = ""
         账 = None
         问W = {}
         联想 = []
@@ -549,9 +580,10 @@ def chat_query(text, 临时材料=None):
         if text.strip():
             try:
                 账 = _记账()
-                旧 = 账.读W(text.strip())                      # 先看账里此问已有的维
+                分解维, 分解源 = _先分解(text)
+                旧 = 账.读W(text.strip())
                 行 = 账.入流(text.strip(), 源="真人", 权=1.0,
-                             维=(旧.get("维表") or None))      # 自输入：带账里已有的维
+                             维=(分解维 or 旧.get("维表") or None))
                 问W = 账.读W(text.strip())                     # 入流后读W：当场看到本拍共积
                 问W["本次入流"] = {"拍": 行["拍"], "权": 行["权"], "时": 行["时"]}
                 联想 = 账.联想(text.strip(), top=2)
@@ -566,6 +598,18 @@ def chat_query(text, 临时材料=None):
                      "共享对": x.get("共享对", 0), "共享分子": x.get("共享分子", 0),
                      "最强对权": x.get("最强对权", 0)}
                     for x in 联想 if x.get("文")]
+        网页命中 = []
+        if 临时材料:
+            网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)
+        命中 = []
+        层 = []
+        if text.strip():
+            # 多取候选再按并列层重排（判据 CE4），同层用分子链原分兜底
+            r = mr.天花板检索(text.strip(), os.path.join(DATA, "分子链库"), top=9)
+            命中 = r.get("命中", [])
+            层 = r.get("层", [])
+        for h in 命中:
+            h["并列权"] = 并列权_语料(text, h.get("句", ""))
         # 判据 CO4：图材料以「源=真人」进同一份账（带五维）；重复=调用不涨权（沿用 CM 签名）
         图入流 = []
         if 临时材料:
@@ -623,6 +667,8 @@ def chat_query(text, 临时材料=None):
         # 判据 CG1：存在序（账.权／位序／锁）不参与排名——比权只决定“是不是根”，不决定“这轮谁上”。
         命中.sort(key=_排名键)
         命中 = 命中[:3]
+        # 判据 DC：以问为 query 对命中候选做 attention 聚合，输出仍是向量（不塌标量）。
+        组合, 组合权 = 组合维(问维表, [(h.get("账") or {}).get("维表") or {} for h in 命中])
         for h in 网页命中:
             h["并列权"] = 并列权_语料(text, h.get("句", ""))
         if 网页命中:
@@ -662,6 +708,10 @@ def chat_query(text, 临时材料=None):
                 "片段出证说明": 片段说明,
                 "并列权维": {"记忆权": list(记忆权维序), "工作权": list(工作权维序)},
                 "账": 问W,
+                "分解维": 分解维,
+                "分解源": 分解源,
+                "组合": {"维": 组合, "候选权": 组合权,
+                         "说明": "y=Σ softmax(维比均值)·候维，维数不塌；不改主序"},
                 "联想": 联想,
                 "账状态": 账状态,
                 "层": 层}, 200
