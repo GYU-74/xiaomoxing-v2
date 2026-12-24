@@ -3,7 +3,9 @@
 """判据 CE 验收：前台并列出证（记忆权五维 ∥ 工作权多维，不合成总分）。"""
 import importlib.util
 import os
+import shutil
 import sys
+import tempfile
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
@@ -21,6 +23,10 @@ def 判(ok, 名, 实测=""):
 
 
 def main():
+    # 判据 DF 之后，账里已有同题答时对话会走"记忆接管"、不再检索（命中为空）；
+    # 本判据测的是"检索命中怎么并列出证"，所以用空账起步，保证这一轮真的检索。
+    TD = tempfile.mkdtemp(prefix="ce_")
+    os.environ["XIAOMOXING_DATA"] = TD
     spec = importlib.util.spec_from_file_location("bus_srv", os.path.join(BASE, "接口总线服务.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

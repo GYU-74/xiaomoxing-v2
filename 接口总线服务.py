@@ -543,6 +543,38 @@ def 组合维(问维, 候维们):
             [{"权重": round(a, 6), "相似": round(s, 6)} for a, s in zip(α, 相似)])
 
 
+# ======== 窗口态：检索算出来的临时权重，固定下来给这一窗口接着用（判据 DG）========
+# 不做第二份账：窗口只是"这一次检索得到的候选句 + 维"的内存副本，掉电即失，可从账重放重建。
+_窗口态 = {}
+_窗口态锁 = threading.Lock()
+
+
+def 窗口句(窗口):
+    with _窗口态锁:
+        return list((_窗口态.get(str(窗口)) or {}).get("句") or [])
+
+
+def 窗口并(窗口, 句表):
+    """把本轮得到的句子并入窗口态；同文不算新句，只加一次权（踩一次）。"""
+    if not 窗口:
+        return
+    with _窗口态锁:
+        态 = _窗口态.setdefault(str(窗口), {"句": []})
+        旧 = {x["文"]: x for x in 态["句"]}
+        for x in 句表 or []:
+            文 = str(x.get("文") or "").strip()
+            if not 文:
+                continue
+            if 文 in 旧:
+                旧[文]["权"] = float(旧[文].get("权", 1.0) or 1.0) + 1.0
+                if not 旧[文].get("维") and (x.get("维") or {}):
+                    旧[文]["维"] = dict(x.get("维") or {})
+            else:
+                项 = {"文": 文, "维": dict(x.get("维") or {}), "权": 1.0}
+                态["句"].append(项)
+                旧[文] = 项
+
+
 def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
     """判据 CY：单聊新要求立即进同一份记忆账（事件流），不等工具/旧轮跑完。"""
     text = str(text or "").strip()
@@ -561,7 +593,7 @@ def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
         return {"错误": "%s: %s" % (type(e).__name__, e)}, 500
 
 
-def chat_query(text, 临时材料=None):
+def chat_query(text, 临时材料=None, 窗口=None):
     """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
     text = str(text or "")
     临时材料 = 临时材料 if isinstance(临时材料, list) else []
@@ -615,11 +647,20 @@ def chat_query(text, 临时材料=None):
                 记答 = 账.按题取活(题答) if 账 else []
             except Exception:
                 记答 = []
+        窗句 = 窗口句(窗口) if 窗口 else []
+        窗命中 = False
         if text.strip() and not 记答:
-            # 多取候选再按并列层重排（判据 CE4），同层用分子链原分兜底
-            r = mr.天花板检索(text.strip(), os.path.join(DATA, "分子链库"), top=9)
-            命中 = r.get("命中", [])
-            层 = r.get("层", [])
+            if 窗句:
+                # 判据 DG：这一窗口已经有过检索，临时权重就在手边——不再全文检索，
+                # 直接在窗口里选（每句的维就是那一列，权重由维比现算）。
+                窗命中 = True
+                命中 = [{"句": x["文"], "分": 0, "层": "窗口",
+                         "分解维": dict(x.get("维") or {})} for x in 窗句]
+            else:
+                # 多取候选再按并列层重排（判据 CE4），同层用分子链原分兜底
+                r = mr.天花板检索(text.strip(), os.path.join(DATA, "分子链库"), top=9)
+                命中 = r.get("命中", [])
+                层 = r.get("层", [])
         for h in 命中:
             h["并列权"] = 并列权_语料(text, h.get("句", ""))
         # 判据 CO4：图材料以「源=真人」进同一份账（带五维）；重复=调用不涨权（沿用 CM 签名）
@@ -680,11 +721,25 @@ def chat_query(text, 临时材料=None):
         命中.sort(key=_排名键)
         命中 = 命中[:3]
         # 判据 DC：给命中候选补当场分解（只算本轮、不写账），让组合有真实内容。
+        # 窗口命中已经带维，不再重跑编码器。
         for h in 命中:
+            if h.get("分解维"):
+                continue
             try:
                 h["分解维"], _ = _先分解(h.get("句") or "")
             except Exception:
                 h["分解维"] = {}
+        # 判据 DG：本轮的候选句并进窗口态——下一次就是在这份临时权重上接着算。
+        窗口并(窗口, [{"文": h.get("句"), "维": h.get("分解维")} for h in 命中])
+        # 判据 DG2：窗口只是缓存，住户要落在账里——命中句带维入流，进 W 常驻。
+        # 同文重复=调用不涨权（判据 CM），所以不会因为多问几次就虚涨。
+        if 账:
+            for h in 命中:
+                try:
+                    账.入流(h.get("句") or "", 源="榜样", 权=1.0,
+                            维=(h.get("分解维") or None))
+                except Exception:
+                    continue
         # 以问为 query 对命中候选做 attention 聚合，输出仍是向量（不塌标量）。
         组合, 组合权 = 组合维(
             问维表, [h.get("分解维") or (h.get("账") or {}).get("维表") or {} for h in 命中])
@@ -707,7 +762,7 @@ def chat_query(text, 临时材料=None):
             答源 = "检索"
         elif 命中:
             答 = "；".join(h["句"] for h in 命中)
-            答源 = "检索"
+            答源 = "窗口" if 窗命中 else "检索"
         else:
             答 = "没学到相关的…"
             答源 = "空"
@@ -715,7 +770,7 @@ def chat_query(text, 临时材料=None):
         # CJ/DE：一轮对话就是一条训练样本——问与答同拍并列、同题、各带各的维。
         # 判据 DF：答若是从账里想起来的，就不再写一遍（它已经在账里，重写等于虚涨权）。
         答维 = {}
-        if 答源 == "检索" and 答 and 答 != "没学到相关的…":
+        if 答源 in ("检索", "窗口") and 答 and 答 != "没学到相关的…":
             try:
                 答维, _ = _先分解(答)               # 判据 DE4：只有新答才拆一次
             except Exception:
@@ -723,7 +778,7 @@ def chat_query(text, 临时材料=None):
         try:
             式子 = [{"文": text.strip(), "权": 1.0, "极": 1, "题": 题轮,
                      "维": (分解维 or None)}]
-            if 答源 == "检索" and 答 and 答 != "没学到相关的…":
+            if 答源 in ("检索", "窗口") and 答 and 答 != "没学到相关的…":
                 式子.append({"文": 答, "权": 1.0, "极": 1, "题": 题答,
                              "维": (答维 or None)})
             if 式子[0]["文"] and 答源 != "记忆":
@@ -734,6 +789,8 @@ def chat_query(text, 临时材料=None):
                 "命": 网页命中 + 命中,
                 "答源": 答源,
                 "记忆接管": bool(记答),
+                "窗口": {"名": str(窗口 or ""), "句数": len(窗口句(窗口)) if 窗口 else 0,
+                         "本次在窗口里算": bool(窗命中)},
                 "网页命中": 网页命中,
                 "知识命中": 命中,
                 "临时材料数": len(临时材料),
@@ -1896,7 +1953,7 @@ class H(BaseHTTPRequestHandler):
                 materials = body.get("网页材料")
                 if materials is None:
                     materials = body.get("临时材料")
-                res, code = chat_query(query, materials)
+                res, code = chat_query(query, materials, body.get("窗口"))
                 return self._send(res, code)
 
             if p == "/知识检索":
