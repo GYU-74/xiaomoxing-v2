@@ -4429,6 +4429,31 @@ print('已生成 验收摘要.csv 和 说明.md')
         self._chat_items.append({"kind": "html", "html": html_text})
         self.chat_view.append(html_text)
 
+    def _chat_append_steps(self, steps):
+        """过程单独一块（不掺进回答）：默认收起，点开是一步步的动作。"""
+        rows = [str(x.get("说") or "").strip() if isinstance(x, dict) else str(x)
+                for x in (steps or [])]
+        rows = [r for r in rows if r]
+        if not rows:
+            return
+        key = uuid.uuid4().hex
+        self._chat_items.append({"kind": "steps", "key": key, "rows": rows})
+        self.chat_view.append(self._chat_steps_html(key, rows, False))
+
+    @classmethod
+    def _chat_steps_html(cls, key, rows, expanded):
+        arrow = "▾" if expanded else "▸"
+        s = ('<div style="margin:7px 0;">'
+             '<a href="ev:%s" style="color:%s;font-weight:600;text-decoration:none;">'
+             '%s 过程 · %d 步（%s）</a>'
+             % (html.escape(str(key)), MUTED, arrow, len(rows),
+                "点击收起" if expanded else "点击展开"))
+        if expanded:
+            for r in rows:
+                s += ('<div style="color:%s;font-size:12px;margin:2px 0 2px 16px;">'
+                      '· %s</div>' % (MUTED, html.escape(r)))
+        return s + "</div>"
+
     def _chat_append_evidence(self, blocks):
         blocks = [(str(n), str(t)) for n, t in (blocks or []) if str(t or "").strip()]
         if not blocks:
@@ -4458,6 +4483,10 @@ print('已生成 验收摘要.csv 和 说明.md')
         for item in self._chat_items:
             if item["kind"] == "html":
                 parts.append(item["html"])
+                continue
+            if item["kind"] == "steps":
+                parts.append(self._chat_steps_html(
+                    item["key"], item["rows"], item["key"] in self._chat_expanded))
                 continue
             key, blocks = item["key"], item["blocks"]
             expanded = key in self._chat_expanded
@@ -4706,6 +4735,7 @@ print('已生成 验收摘要.csv 和 说明.md')
             self._chat_dialog_history.append({"role": "assistant", "name": speaker,
                                               "content": answer})
             self._chat_dialog_history = self._chat_dialog_history[-40:]
+            self._chat_append_steps((data.get("动作") if isinstance(data, dict) else None) or [])
             if used_materials and (not isinstance(data, dict) or "临时材料数" not in data):
                 self._chat_append_html(self._group_html(
                     "附件提醒", "当前总线是旧版，未接收本轮附件/网页材料。请完全退出并换成新版总线/完整包后再发送。",
@@ -4723,6 +4753,11 @@ print('已生成 验收摘要.csv 和 说明.md')
                     x.get("文件", "网页"), x.get("新入流", 0), x.get("调用", 0))
                     for x in tool_in if isinstance(x, dict)]
                 evidence.append(("记忆入账", "\n".join(rows)))
+            权们 = data.get("权值") if isinstance(data, dict) else None
+            if 权们:
+                evidence.append(("权重（浮点）", "\n".join(
+                    "%.4f  %s" % (float(x.get("权") or 0), str(x.get("句") or "")[:40])
+                    for x in 权们 if isinstance(x, dict))))
             hits = data.get("命", []) if isinstance(data, dict) else []
             if hits:
                 sources = []

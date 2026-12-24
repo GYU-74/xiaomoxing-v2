@@ -606,6 +606,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
         分解源 = ""
         账 = None
         题轮 = None                                  # 判据 DE2：本轮问的题，答要跟它同题
+        动作 = []                                    # 判据 DH：先说再做——把动作摆到明面上
         问W = {}
         联想 = []
         回忆 = []
@@ -632,6 +633,29 @@ def chat_query(text, 临时材料=None, 窗口=None):
                      "共享对": x.get("共享对", 0), "共享分子": x.get("共享分子", 0),
                      "最强对权": x.get("最强对权", 0)}
                     for x in 联想 if x.get("文")]
+        # 判据 DI：对话里能直接动手——"读文件：<路径>" / "写文件：<路径>|||<内容>"
+        工具令 = None
+        for 前, 名 in (("读文件：", "读文件"), ("读文件:", "读文件"),
+                       ("写文件：", "写文件"), ("写文件:", "写文件")):
+            if text.strip().startswith(前):
+                工具令 = (名, text.strip()[len(前):].strip())
+                break
+        工具文 = ""
+        if 工具令:
+            动作.append({"说": "我先%s：%s" % ("看看这个文件" if 工具令[0] == "读文件" else "写进去",
+                                           工具令[1][:60]), "做": 工具令[0]})
+            try:
+                import 外接器 as _外接
+                结, 因 = _外接.调用(工具令[0], 工具令[1], {"开": True, "目录": DATA})
+                if 结:
+                    工具文 = str(结.get("文") or "")
+                    for s in _切句(工具文):
+                        try:
+                            账.入流(s, 源=工具令[0], 权=1.0, 题="工具:" + 工具令[0])
+                        except Exception:
+                            continue
+            except Exception as e:
+                工具文 = "工具没跑成：%s" % e
         网页命中 = []
         if 临时材料:
             网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)
@@ -642,18 +666,23 @@ def chat_query(text, 临时材料=None, 窗口=None):
         题答 = (题轮 + "|答") if 题轮 else None
         记答 = []
         # 带材料时以材料为准：新证据优先于旧记忆，不然刚拖进来的文件会被旧答盖掉。
-        if 题答 and not 临时材料:
+        if 题答 and not 临时材料 and not 工具令:
             try:
                 记答 = 账.按题取活(题答) if 账 else []
             except Exception:
                 记答 = []
+        if 记答:
+            动作.append({"说": "我先看看账里有没有这题——有，直接用它", "做": "按题取活"})
+        elif text.strip() and not text.strip().startswith(("读文件：", "读文件:", "写文件：", "写文件:")):
+            动作.append({"说": "我先看看账里有没有这题——没有，去知识库找", "做": "准备检索"})
         窗句 = 窗口句(窗口) if 窗口 else []
         窗命中 = False
-        if text.strip() and not 记答:
+        if text.strip() and not 记答 and not 工具令:
             if 窗句:
                 # 判据 DG：这一窗口已经有过检索，临时权重就在手边——不再全文检索，
                 # 直接在窗口里选（每句的维就是那一列，权重由维比现算）。
                 窗命中 = True
+                动作.append({"说": "这个窗口刚才看过，不再全文检索", "做": "窗口态"})
                 命中 = [{"句": x["文"], "分": 0, "层": "窗口",
                          "分解维": dict(x.get("维") or {})} for x in 窗句]
             else:
@@ -720,6 +749,15 @@ def chat_query(text, 临时材料=None, 窗口=None):
         # 判据 CG1：存在序（账.权／位序／锁）不参与排名——比权只决定“是不是根”，不决定“这轮谁上”。
         命中.sort(key=_排名键)
         命中 = 命中[:3]
+        # 判据 DH：把浮点权直接摆出来，不套壳——人看数字，不看并列式结构。
+        权值 = [{"句": str(h.get("句") or ""),
+                "权": round(float((h.get("账") or {}).get("权") or 0), 4),
+                "分": round(float(h.get("分") or 0), 4)} for h in 命中]
+        if not 权值 and 工具文 and 账:
+            权值 = [{"句": s, "权": round(float(账.读W(s).get("权") or 0), 4), "分": 0.0}
+                    for s in _切句(工具文)[:3]]
+        if 命中:
+            动作.append({"说": "按维比重排，取前 %d 条" % len(命中), "做": "维比排序"})
         # 判据 DC：给命中候选补当场分解（只算本轮、不写账），让组合有真实内容。
         # 窗口命中已经带维，不再重跑编码器。
         for h in 命中:
@@ -745,7 +783,10 @@ def chat_query(text, 临时材料=None, 窗口=None):
             问维表, [h.get("分解维") or (h.get("账") or {}).get("维表") or {} for h in 命中])
         for h in 网页命中:
             h["并列权"] = 并列权_语料(text, h.get("句", ""))
-        if 记答:
+        if 工具文:
+            答 = 工具文
+            答源 = "工具"
+        elif 记答:
             答 = str(记答[0].get("文") or "")
             答源 = "记忆"
         elif 网页命中:
@@ -775,12 +816,28 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 答维, _ = _先分解(答)               # 判据 DE4：只有新答才拆一次
             except Exception:
                 答维 = {}
+        # 判据 DG3：这一窗口自己说过的话也是实时权重——问句与答句一并在窗口态里，
+        # 下一轮不必再全文检索就能接着算（掉电即失，可从账重放重建）。
+        if 窗口:
+            本轮 = []
+            if text.strip():
+                本轮.append({"文": text.strip(), "维": dict(分解维 or {})})
+            if 答 and 答 != "没学到相关的…":
+                本轮.append({"文": 答, "维": dict(答维 or 组合 or {})})
+            窗口并(窗口, 本轮)
         try:
             式子 = [{"文": text.strip(), "权": 1.0, "极": 1, "题": 题轮,
                      "维": (分解维 or None)}]
             if 答源 in ("检索", "窗口") and 答 and 答 != "没学到相关的…":
                 式子.append({"文": 答, "权": 1.0, "极": 1, "题": 题答,
                              "维": (答维 or None)})
+            # 判据 DK：组合系数 α 也进账（不留在临时变量里），下一轮可回读当起点。
+            if 组合权 and text.strip():
+                α维 = {"α.%d" % (i + 1): float(x.get("权重") or 0.0)
+                       for i, x in enumerate(组合权) if isinstance(x, dict)}
+                if α维:
+                    式子.append({"文": "组合α：" + text.strip(), "题": "组合α", "极": 1,
+                                 "权": 1.0, "维": α维})
             if 式子[0]["文"] and 答源 != "记忆":
                 _记账().入流并列式(text.strip(), 式子, 源="助手")
         except Exception:
@@ -788,6 +845,8 @@ def chat_query(text, 临时材料=None, 窗口=None):
         return {"答": 答,
                 "命": 网页命中 + 命中,
                 "答源": 答源,
+                "动作": 动作,
+                "权值": 权值,
                 "记忆接管": bool(记答),
                 "窗口": {"名": str(窗口 or ""), "句数": len(窗口句(窗口)) if 窗口 else 0,
                          "本次在窗口里算": bool(窗命中)},

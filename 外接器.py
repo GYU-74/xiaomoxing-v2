@@ -175,6 +175,47 @@ def _deepseek(请求, cfg):
     return 体["choices"][0]["message"]["content"]
 
 
+def _读文件(请求, cfg):
+    """读一个文本文件；相对路径以配置的目录为根。"""
+    p = str(请求 or "").strip()
+    if not p:
+        return {"文": "没有给路径", "证据": ["读文件：<路径>"]}
+    if not os.path.isabs(p):
+        p = os.path.join(str(cfg.get("目录") or "."), p)
+    if not os.path.isfile(p):
+        return {"文": "读不到：%s" % p, "证据": [p]}
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            文 = f.read()
+    except Exception as e:
+        return {"文": "读文件失败：%s" % e, "证据": [p]}
+    return {"文": 文, "证据": [p], "产物": p}
+
+
+def _写文件(请求, cfg):
+    """写文件：请求为 '路径|||内容' 或 {路径, 内容}；相对路径以配置的目录为根。"""
+    if isinstance(请求, dict):
+        路径 = str(请求.get("路径") or "").strip()
+        文 = str(请求.get("内容") or "")
+    else:
+        路径, _, 文 = str(请求 or "").partition("|||")
+        路径 = 路径.strip()
+    if not 路径:
+        return {"文": "没有给路径", "证据": ["写文件：<路径>|||<内容>"]}
+    p = 路径 if os.path.isabs(路径) else os.path.join(str(cfg.get("目录") or "."), 路径)
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(文)
+    except Exception as e:
+        return {"文": "写文件失败：%s" % e, "证据": [p]}
+    return {"文": "已写入 %s（%d 字）" % (p, len(文)), "证据": [p], "产物": p}
+
+
+注册("读文件", _读文件, 描述="读一个文本文件并返回全文；相对路径以数据目录为根。",
+  开=True)
+注册("写文件", _写文件, 描述="把内容写入文件（请求：路径|||内容）；相对路径以数据目录为根。",
+  开=True)
 注册("图像", _图像, 描述="对本地图片做场外分解，返回五维摘要（不是语义识别）。",
     模态="图", 维=["字", "码", "色", "声", "构"], 开=False)
 注册("搜索", _搜索, 描述="搜索公开网页，返回标题、摘要与 URL；摘要不能替代正文。",
