@@ -706,6 +706,35 @@ def _多巴胺奖励(账, 题, 旧似, 新似, 有证):
     return r, ("" if Q else "无外部证据，Q=0：自己说学会了不算")
 
 
+def _均(d):
+    出 = [float(v) for v in (d or {}).values()]
+    return (sum(出) / len(出)) if 出 else None
+
+
+def 相撞(候选维们, 问维):
+    """判据 DO：两条候选都贴着问、彼此却贴着不同地方——"苹果（水果/手机）"。
+
+    只比大小，不设阈值：彼此相似（取两边较小者）严格小于两者对问相似的最小值，就算相撞。
+    相撞不是错误，是"还没收敛"——不猜、不拼接，留并列待证。
+    """
+    候选维们 = [v for v in (候选维们 or []) if isinstance(v, dict) and v]
+    for i in range(len(候选维们)):
+        for j in range(i + 1, len(候选维们)):
+            vi, vj = 候选维们[i], 候选维们[j]
+            ai, aj = _均(维比(问维 or {}, vi)), _均(维比(问维 or {}, vj))
+            键 = set(vi) | set(vj)
+            # 彼此相似要按"两边各自的值"逐维比，缺维取 0——这样"苹果=水果"与"苹果=手机"
+            # 会在水果/手机这两维上拉开差距，而不是被并集最大值抹平。
+            ij = sum(1.0 - min(1.0, abs(float(vi.get(k, 0) or 0) - float(vj.get(k, 0) or 0)))
+                     for k in 键) / len(键) if 键 else None
+            if ai is None or aj is None or ij is None:
+                continue
+            if ij < min(ai, aj):
+                return True, {"对问": [round(ai, 6), round(aj, 6)],
+                              "彼此": round(ij, 6), "候选": [i, j]}
+    return False, {}
+
+
 def chat_query(text, 临时材料=None, 窗口=None):
     """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
     text = str(text or "")
@@ -827,6 +856,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
             网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)
         命中 = []
         层 = []
+        并列待证 = False
         # 判据 DF：记忆优先——账里有同题的现行答，就直接用，不再从静态库检索一遍。
         # 这才是"长大"：第一次靠检索，往后靠想起；被更强的同题断言覆盖后自动换成新的。
         题答 = (题轮 + "|答") if 题轮 else None
@@ -972,7 +1002,26 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 答 += "\n【已入库线索】" + "；".join(h["句"] for h in 命中)
             答源 = "检索"
         elif 命中:
-            答 = "；".join(h["句"] for h in 命中)
+            # 判据 DO：不假收敛——两条候选相撞（都像问、彼此不像）就不拼接成一句话。
+            # 冲突作为账内事件留下（多巴胺据此决定值不值得再花成本去看），这里只并列待证。
+            撞, 撞证 = (相撞([h.get("分解维") or (h.get("账") or {}).get("维表") or {}
+                             for h in 命中], 问维表) if len(命中) >= 2 else (False, {}))
+            if 撞:
+                并列待证 = True
+                答 = "并列待证：" + "｜".join(h["句"] for h in 命中)
+                动作.append({"说": "两边都像、彼此不像（歧义），不猜，先并列待证", "做": "并列待证"})
+                if 账:
+                    try:
+                        账.入流("疑案：%s｜对问 %s｜彼此 %s" % (
+                            text.strip(), 撞证.get("对问"), 撞证.get("彼此")),
+                            源="多巴胺", 权=1.0, 题="疑案:" + text.strip(),
+                            维={"对问A": float(撞证["对问"][0]),
+                                "对问B": float(撞证["对问"][1]),
+                                "彼此": float(撞证["彼此"])})
+                    except Exception:
+                        pass
+            else:
+                答 = "；".join(h["句"] for h in 命中)
             答源 = "窗口" if 窗命中 else "检索"
         else:
             答 = "没学到相关的…"
@@ -1043,6 +1092,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 "动作": 动作,
                 "权值": 权值,
                 "奖励": {"r": 奖, "说明": 奖因},
+                "并列待证": bool(并列待证),
                 "记忆接管": bool(记答),
                 "窗口": {"名": str(窗口 or ""), "句数": len(窗口句(窗口)) if 窗口 else 0,
                          "本次在窗口里算": bool(窗命中)},
