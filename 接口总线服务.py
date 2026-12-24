@@ -686,6 +686,13 @@ def _多巴胺奖励(账, 题, 旧似, 新似, 有证):
     ΔE 不可测就 UNKNOWN、不打分，绝不当 0。同题无新证据 → Q=0 → r=0（不刷奖励）。
     """
     if 旧似 is None or 新似 is None:
+        # UNKNOWN 也要入账：它是"这轮没法打分"的凭证，不是没发生。
+        # 不入账就查不到为什么这轮没奖励，也没法在下一轮找回锚点。
+        try:
+            账.入流("奖励：UNKNOWN｜ΔE 不可测（缺前/后可比的同一题证据）",
+                    源="多巴胺", 权=1.0, 维={"Q": 0.0}, 题="奖励:" + str(题))
+        except Exception:
+            pass
         return None, "ΔE 不可测（缺前/后同一题的可比证据）→ UNKNOWN，不打分"
     ΔE = float(新似) - float(旧似)
     Q = 1 if 有证 else 0
@@ -986,7 +993,8 @@ def chat_query(text, 临时材料=None, 窗口=None):
                     _b = 维比(问维表, 维图 or {})
                     return (sum(_b.values()) / len(_b)) if _b else None
                 旧奖 = 账.按题取活("奖励:" + text.strip())
-                旧似 = float((旧奖[0].get("维") or {}).get("相似")) if 旧奖 else None
+                _旧v = (旧奖[0].get("维") or {}).get("相似") if 旧奖 else None
+                旧似 = float(_旧v) if _旧v is not None else None
                 if 旧似 is None and 记答:
                     旧似 = _似(记答[0].get("维"))
                 新似 = None
