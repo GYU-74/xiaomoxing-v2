@@ -38,6 +38,11 @@ resource_files = [
     "studio_web.py",
     "studio_static.py",
     "workbench_v8.py",
+    "记忆账.py",
+    "外部能力.py",
+    "权重库.py",
+    "命名.py",
+    "从零配置自学习模型教科书.md",
     "权限.md",
 ]
 datas = [(os.path.join(HERE, name), ".") for name in resource_files]
@@ -77,6 +82,9 @@ hiddenimports = [
     "studio_web",
     "studio_static",
     "workbench_v8",
+    "记忆账",
+    "外部能力",
+    "权重库",
     "bus",
     "browser_panel",
     "group_chat",
