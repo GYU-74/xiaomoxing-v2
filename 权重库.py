@@ -6,7 +6,7 @@
 - 过滤通道：维名白名单 / 数量上限 / 非零阈，三层过滤，进来的维先过闸。
 - 保留更换方式：换库只改配置 `库径/图库径`，`探测` 自动识别格式，不改代码；
   换库撞前缀时按内容指纹自动改用 `文2_`/`图2_` 等新前缀（`权重库_前缀表.json` 记归属）。
-- 不在前台操作：只提供函数与配置项，无 UI、无前台按钮。
+- 前台只读：提供只读列举/查询；开关与换库仍由配置文件决定，不在前台操作。
 - 只借反馈（embedding 当维），不借推理（不让它代答）。
 """
 import hashlib
@@ -178,6 +178,84 @@ def _转维强维(向量, 前缀="ext", 白名单=None, 上限=64, 非零阈=0.0
     for _, _, 名, v in 候选[:int(上限)]:
         出[名] = v
     return 出
+
+
+def 列举(配置=None):
+    """只读列举可用权重库：扫 `模型库/*` + 配置里的库径/图库径，自动识别类型与启用状态。
+
+    不改配置、不加载权重；每次现读 `权重库.json`，新增目录/换库自动进列表（判据 CV）。
+    """
+    cfg = 读配置()
+    if isinstance(配置, dict):
+        cfg.update(配置)
+    roots = []
+    base = os.path.join(os.path.dirname(配置路径), "模型库")
+    if os.path.isdir(base):
+        for name in sorted(os.listdir(base)):
+            d = os.path.join(base, name)
+            if os.path.isdir(d):
+                roots.append(d)
+    for k in ("库径", "图库径"):
+        v = str(cfg.get(k) or "")
+        if not v:
+            continue
+        d = v if os.path.isdir(v) else os.path.dirname(v)
+        if d:
+            roots.append(d)
+    seen = set()
+    dirs = []
+    for d in roots:
+        rp = os.path.realpath(d)
+        if rp in seen or not os.path.isdir(rp):
+            continue
+        seen.add(rp)
+        dirs.append(rp)
+    表 = _前缀表(_前缀表路径())
+    项 = []
+    for d in dirs:
+        try:
+            文件们 = sorted(f for f in os.listdir(d)
+                         if os.path.isfile(os.path.join(d, f)) and
+                         (f.endswith((".onnx", ".safetensors", ".gguf")) or
+                          f in ("vocab.txt", "tokenizer.json", "tokenizer_config.json")))
+        except OSError:
+            continue
+        if not any(f.endswith((".onnx", ".safetensors", ".gguf")) for f in 文件们):
+            continue
+        探 = 探测(d)
+        前缀 = {}
+        fp文 = _库指纹(d, ("model.onnx", "vocab.txt"))
+        if fp文:
+            p = (表.get("词") or {}).get(fp文)
+            if p:
+                前缀["文"] = p
+        fp图 = _库指纹(d, ("vision.onnx",))
+        if fp图:
+            p = (表.get("图") or {}).get(fp图)
+            if p:
+                前缀["图"] = p
+        配置命中 = False
+        for k in ("库径", "图库径"):
+            v = str(cfg.get(k) or "")
+            if not v:
+                continue
+            vv = v if os.path.isdir(v) else os.path.dirname(v)
+            if vv and os.path.realpath(vv) == d:
+                配置命中 = True
+                break
+        try:
+            字节 = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d)
+                      if os.path.isfile(os.path.join(d, f)))
+        except OSError:
+            字节 = 0
+        项.append({"名": os.path.basename(d), "径": d,
+                  "类型": 探.get("类型", ""), "可用": bool(探.get("可用")),
+                  "原因": 探.get("原因", ""), "配置": 配置命中,
+                  "启用": bool(cfg.get("开")) and 配置命中,
+                  "前缀": 前缀, "文件": 文件们, "字节": 字节})
+    项.sort(key=lambda x: (not x["启用"], not x["可用"], x["名"]))
+    return {"开": bool(cfg.get("开")), "库径": cfg.get("库径", ""),
+            "图库径": cfg.get("图库径", ""), "数": len(项), "项": 项}
 
 
 def 取维(文, 配置):

@@ -224,6 +224,8 @@ class Bus:
     def artifacts(self, since=0):
         return self._request("/产物", {"since": int(since)})
     def ledger_faces(self): return self._request("/家档账")
+    def weight_libs(self): return self._request("/权重库")
+    def fetch_status(self): return self._request("/抓取状态")
     def ledger_piece(self, face, start=0, count=1):
         return self._request("/家档片", {"面": face, "起": int(start), "数": int(count)})
 

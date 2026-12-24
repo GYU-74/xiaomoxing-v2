@@ -4146,6 +4146,9 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.chat_field_action = QAction("场域编程 · 组合并验证…", self)
         self.chat_field_action.triggered.connect(self.open_chat_field_dialog)
         self.chat_tool_menu.addAction(self.chat_field_action)
+        self.chat_weights_action = QAction("权重库列表（只读）…", self)
+        self.chat_weights_action.triggered.connect(self.open_chat_weights_dialog)
+        self.chat_tool_menu.addAction(self.chat_weights_action)
         self.chat_tool_btn.setMenu(self.chat_tool_menu)
         self._sync_chat_tool_btn()
         row.addWidget(self.chat_tool_btn)
@@ -4285,6 +4288,52 @@ print('已生成 验收摘要.csv 和 说明.md')
             if member.get("id") == model_id and member.get("kind") == "external":
                 return member
         return None
+
+    def open_chat_weights_dialog(self):
+        """后台权重库自动识别展开列表（只读；开关/换库仍由 权重库.json 管）。"""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("权重库（只读列表 · 自动识别）")
+        dlg.resize(660, 400)
+        lay = QVBoxLayout(dlg)
+        hint = QLabel("自动扫描 模型库/* 与 权重库.json 配置；只读展示，不在这里开关或换库。")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        view = QPlainTextEdit()
+        view.setObjectName("DevJson")
+        view.setReadOnly(True)
+        view.setPlaceholderText("读取中…")
+        lay.addWidget(view, 1)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        refresh = QPushButton("刷新")
+        refresh.setObjectName("Ghost")
+        close = QPushButton("关闭")
+        btns.addWidget(refresh)
+        btns.addWidget(close)
+        lay.addLayout(btns)
+
+        def render(data):
+            lines = ["开关：%s  库数：%s" % ("开" if data.get("开") else "关", data.get("数", 0))]
+            for it in data.get("项") or []:
+                pref = " ".join("%s=%s" % (k, v) for k, v in (it.get("前缀") or {}).items()) or "—"
+                lines.append("[%s] %s  类型=%s  可用=%s  前缀=%s  大小=%s" % (
+                    "启用" if it.get("启用") else "未启用", it.get("名"),
+                    it.get("类型") or "未识别", "是" if it.get("可用") else "否",
+                    pref, it.get("字节", 0)))
+                if it.get("原因"):
+                    lines.append("    原因：" + str(it.get("原因")))
+                lines.append("    路径：" + str(it.get("径") or ""))
+            view.setPlainText("\n".join(lines))
+
+        def load():
+            view.setPlainText("读取中…")
+            self.run_job(lambda _p: self.bus.weight_libs(), lambda data: render(data or {}),
+                         lambda msg: view.setPlainText("读取失败：" + str(msg)))
+
+        refresh.clicked.connect(load)
+        close.clicked.connect(dlg.accept)
+        load()
+        dlg.exec()
 
     def open_chat_field_dialog(self):
         """场域编程收进聊天：从工具菜单发起组合验证，过程和结果都回到当前对话工作记忆。"""

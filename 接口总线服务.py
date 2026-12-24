@@ -239,6 +239,119 @@ def _场域会话():
     return 场域编程.场域编程会话(DATA, 入账=入)
 
 
+# ======== 权重库自动列举 + 后台实时抓取入流（判据 CV）========
+_权重 = None
+_权重锁 = threading.Lock()
+_自动抓取 = {"开": False, "间隔秒": 0.0, "轮": 0, "末次": "", "末果": None,
+             "末错": "", "线程": None, "停": None}
+_自动抓取锁 = threading.Lock()
+
+
+def _载权重库():
+    global _权重
+    if _权重 is None:
+        with _权重锁:
+            if _权重 is None:
+                spec = importlib.util.spec_from_file_location(
+                    "权重库", os.path.join(RES, "权重库.py"))
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                _权重 = mod
+    return _权重
+
+
+def 权重库列表():
+    """只读权重库列表：扫模型库与配置库径，自动识别类型/可用/启用/前缀（判据 CV）。"""
+    return _载权重库().列举()
+
+
+def _切句(text):
+    return [s.strip() for s in re.split(r"[。！？；!?;\n\r]+", str(text or "")) if s.strip()]
+
+
+def 抓取一轮(profiles=None, 账=None):
+    """拉一次已启用来源，锁外网络 + 按句入同一份 W（源=实时，题=实时:<标题>）。"""
+    import connected_sources
+    ps = profiles if profiles is not None else connected_sources.load_profiles()
+    ps = [p for p in (ps or []) if p.get("enabled", True)]
+    if not ps:
+        return {"来源数": 0, "材料": 0, "句": 0, "新入流": 0, "调用": 0, "事件": []}
+    result = connected_sources.fetch_sources(ps)
+    mats = result.get("materials") or []
+    if 账 is None:
+        账 = _记账()
+    新 = 调 = 句数 = 0
+    for item in mats:
+        title = str(item.get("title") or item.get("url") or "实时")
+        for s in _切句(item.get("content")):
+            句数 += 1
+            try:
+                r = 账.入流(s, 源="实时", 权=1.0, 题="实时:" + title)
+                if r.get("调用"):
+                    调 += 1
+                else:
+                    新 += 1
+            except Exception:
+                continue
+    return {"来源数": len(ps), "材料": len(mats), "句": 句数,
+            "新入流": 新, "调用": 调, "事件": result.get("events") or []}
+
+
+def 抓取状态():
+    with _自动抓取锁:
+        st = {k: v for k, v in _自动抓取.items() if k not in ("线程", "停")}
+        th = _自动抓取.get("线程")
+    st["线程活"] = bool(th is not None and th.is_alive())
+    return st
+
+
+def _后台抓取线程(间隔秒, stop):
+    while not stop.is_set():
+        try:
+            cfg = load_config()
+            af = cfg.get("后台抓取") if isinstance(cfg.get("后台抓取"), dict) else {}
+            if not af.get("开"):
+                break
+            res = 抓取一轮()
+            with _自动抓取锁:
+                _自动抓取["轮"] = int(_自动抓取.get("轮", 0)) + 1
+                _自动抓取["末次"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                _自动抓取["末果"] = {k: res.get(k) for k in
+                                  ("来源数", "材料", "句", "新入流", "调用")}
+                _自动抓取["末错"] = ""
+        except Exception as e:
+            with _自动抓取锁:
+                _自动抓取["轮"] = int(_自动抓取.get("轮", 0)) + 1
+                _自动抓取["末次"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                _自动抓取["末错"] = "%s: %s" % (type(e).__name__, e)
+        stop.wait(间隔秒)
+
+
+def _启后台抓取(cfg=None):
+    """配置驱动起后台抓取；缺键/关/间隔<=0 不起，不埋默认间隔（判据 CV0）。"""
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    af = cfg.get("后台抓取") if isinstance(cfg.get("后台抓取"), dict) else {}
+    if not af.get("开"):
+        return None
+    try:
+        间隔 = float(af.get("间隔秒") or 0)
+    except (TypeError, ValueError):
+        间隔 = 0.0
+    if 间隔 <= 0:
+        return None
+    with _自动抓取锁:
+        th = _自动抓取.get("线程")
+        if th is not None and th.is_alive():
+            return th
+        stop = threading.Event()
+        th = threading.Thread(target=_后台抓取线程, args=(间隔, stop),
+                              daemon=True, name="xm-auto-fetch")
+        _自动抓取.update({"开": True, "间隔秒": 间隔, "线程": th, "停": stop,
+                        "轮": 0, "末次": "", "末果": None, "末错": ""})
+        th.start()
+        return th
+
+
 # ======== 统一外接器（判据 CP：一张清单 + 结果入同一份账）========
 def 外接器清单():
     import 外接器
@@ -1318,6 +1431,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send({"限额": 限, "实值": 实})
             if p == "/外接器":
                 return self._send(外接器清单())
+            if p == "/权重库":
+                return self._send(权重库列表())
+            if p == "/抓取状态":
+                return self._send(抓取状态())
             if p == "/路由表":
                 return self._send({
                     "读路由": [
@@ -1336,6 +1453,8 @@ class H(BaseHTTPRequestHandler):
                         "/日志?运行=X&起=0&止=200 指定运行逐拍账",
                         "/音符?运行=X 指定运行音符（无档则从真日志生成）",
                         "/外接器 统一外接器清单（开关状态，不含密钥）",
+                        "/权重库 自动识别展开的权重库列表（只读，含类型/可用/启用/前缀）",
+                        "/抓取状态 后台实时抓取轮次与最近结果（只读）",
                         "/路由表 本路由表（你正在读的）",
                     ],
                     "写路由": [
@@ -1377,6 +1496,7 @@ class H(BaseHTTPRequestHandler):
         "/manifest": "/家档片", "/log": "/日志", "/runs": "/运行列表", "/notes": "/音符",
         "/port": "/口岸", "/audit": "/审计",
         "/overview": "/总览", "/quota": "/限额",
+        "/weight-libs": "/权重库", "/auto-fetch-status": "/抓取状态",
     }
 
     def do_POST(self):
@@ -1707,6 +1827,10 @@ def serve(port=8765):
     print("  令牌: ✅ 已设（敏感路由需令牌）", flush=True)
     cors = cfg.get("允许跨域", [])
     print("  CORS白名单: %s" % cors, flush=True)
+    抓 = _启后台抓取(cfg)
+    if 抓 is not None:
+        print("  后台抓取: ✅ 已开（间隔 %s 秒，来源配置见 连接来源.json）" % _自动抓取.get("间隔秒"),
+              flush=True)
     print("==========================", flush=True)
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     try: print("接口总线已开：http://127.0.0.1:%d  （Ctrl+C 停）" % port, flush=True)
