@@ -229,6 +229,16 @@ def _账入流(文表, 源="榜样", 权=1.0, 维=None):
     return 账.入流批量(文表, 源=源, 权=权, 维=维)
 
 
+def _场域会话():
+    """场域编程与聊天的桥：验证结果同时 入流 到同一份记忆账（判据 CG）。"""
+    import 场域编程
+    try:
+        入 = _记账().入流
+    except Exception:
+        入 = None
+    return 场域编程.场域编程会话(DATA, 入账=入)
+
+
 # ======== 统一外接器（判据 CP：一张清单 + 结果入同一份账）========
 def 外接器清单():
     import 外接器
@@ -312,10 +322,9 @@ def 片段并列出证(text, top=5):
     try:
         code = ENGINE.get("coding")
         if code is None:
-            import 场域编程
             with LOCK:
                 if ENGINE.get("coding") is None:
-                    ENGINE["coding"] = 场域编程.场域编程会话(DATA)
+                    ENGINE["coding"] = _场域会话()
                 code = ENGINE["coding"]
         with LOCK:
             code.exp.DB = code.db_path
@@ -1095,8 +1104,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/场域编程":
                 with LOCK:
                     if ENGINE["coding"] is None:
-                        import 场域编程
-                        ENGINE["coding"] = 场域编程.场域编程会话(DATA)
+                        ENGINE["coding"] = _场域会话()
                     state = ENGINE["coding"].状态()
                 return self._send(state)
             if p == "/状态":
@@ -1388,7 +1396,7 @@ class H(BaseHTTPRequestHandler):
                 try:
                     with LOCK:
                         if ENGINE["coding"] is None:
-                            ENGINE["coding"] = 场域编程.场域编程会话(DATA)
+                            ENGINE["coding"] = _场域会话()
                         动作 = str(body.get("动作") or "")
                         if 动作 == "推进睡窗":
                             result = ENGINE["coding"].推进睡窗(body.get("拍数", 3))

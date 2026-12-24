@@ -26,12 +26,13 @@ LEXICON = [
     ("磨砂", 70, 45), ("冰滑", 60, 70), ("粘滞", 40, 60), ("刚猛", 90, 40),
     ("温厚", 55, 10), ("脆硬", 85, 60),
 ]
-BANDS = [("静压带", 0.0, 2.0), ("缓动带", 2.0, 8.0), ("快动带", 8.0, 30.0), ("冲击带", 30.0, 999.0)]
+BANDS = [("静压带", 0.0, 2.0), ("缓动带", 2.0, 8.0), ("快动带", 8.0, 30.0), ("冲击带", 30.0, None)]
 
 def _dist(a, b): return math.sqrt(sum((float(x)-float(y))**2 for x, y in zip(a, b)))
 
 def hz2bin(hz, sr, nfft):
-    b = int(round(float(hz)*nfft/sr))
+    hz = min(max(float(hz), 0.0), sr/2.0)   # 频带一律收在 Nyquist 内，低采样率也不越界
+    b = int(round(hz*nfft/sr))
     assert 0 <= b < nfft//2 + 1, "bin越界: %s" % hz
     return b
 
@@ -88,7 +89,7 @@ def _band_powers(mags, sr):
         if name != last_lo:
             ri = max(li, hz2bin(hi, sr, nfft) - 1)
         else:
-            ri = min(len(mags)-1, hz2bin(min(hi, sr/2 - sr/nfft), sr, nfft))
+            ri = min(len(mags)-1, hz2bin(sr/2 - sr/nfft, sr, nfft))
         out[name] = sum(m*m for m in mags[li:ri+1])
         prev_ri = ri
     return out
@@ -110,10 +111,12 @@ def touch_hash(data):
     mags, srr = _spectrum(samp, sr)
     nb = []
     for i in range(32):
-        lo = HASH_BINS[i]; hi = HASH_BINS[i+1] if i < 31 else srr/2 - srr/CONFIG["NFFT"]
+        hi_nyq = srr/2 - srr/CONFIG["NFFT"]
+        lo = min(HASH_BINS[i], hi_nyq)
+        hi = min(HASH_BINS[i+1] if i < 31 else srr/2, hi_nyq)
         li = max(1, hz2bin(lo, srr, CONFIG["NFFT"]))
         ri = min(len(mags)-1, hz2bin(hi, srr, CONFIG["NFFT"]))
-        nb.append(sum(m*m for m in mags[li:ri+1]))
+        nb.append(sum(m*m for m in mags[li:ri+1]) if li <= ri else 0.0)
     lb = [math.log10(v+1e-12) for v in nb]
     fb = 0
     for a, b in zip(lb, lb[1:]):

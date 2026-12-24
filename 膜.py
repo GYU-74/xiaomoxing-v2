@@ -61,6 +61,16 @@ class 膜:
                 文 = bytes(信号 or b"").decode("utf-8")
             except Exception:
                 文 = bytes(信号 or b"").decode("latin-1")
+            try:                      # 与视频器官同口径：权重库开时文模也自动取句向量当维
+                import 权重库
+                cfg = 权重库.读配置()
+                if cfg.get("开") and cfg.get("库径") and 文.strip():
+                    外维, _因 = 权重库.取维(文, cfg)
+                    if 外维:
+                        维 = dict(维 or {})
+                        维.update(外维)
+            except Exception:
+                pass
         return {"文": 文, "维": 维}, ""
 
     def 入流(self, 信号, 模="文", 源="外部", 权=1.0, 料=None, 位=0, 题=None):

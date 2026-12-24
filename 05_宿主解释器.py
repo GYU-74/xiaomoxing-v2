@@ -536,7 +536,7 @@ class Sim:
                 # 输入旺→快流快耗。只用已有量(活数/初始胞数),零新常数。具体公式历史未存,此为重新派生。
                 "流速": lambda: self._alive_n / max(1, self._n0),
                 # r81 肺泡闭:活力超基准且存储消化不了→闭,拒输入高频输出;储落回阈值下→开。1=0逐步调节。
-                "闭": lambda: (self._alive_n / max(1, self._n0)) > 1 and any(c.alive and c.reserve >= self.env["供"]["初始形储"] for c in self.cells)}
+                "闭": lambda: (self._alive_n / max(1, self._n0)) > 1 and (sum(1 for c in self.cells if c.alive and c.reserve >= self.env["供"]["初始形储"]) / max(1, self._alive_n)) > self.env["权"]["学习率"]}
         self._n0 = len(self.cells)   # 初始胞数,作流速基准,不随裂殖改变
         self._E = {k: Dot(v) for k, v in self.env.items()
                    if k not in ("律", "权") and isinstance(v, dict)}

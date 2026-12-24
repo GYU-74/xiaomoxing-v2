@@ -741,6 +741,9 @@ class MainWindow(QMainWindow):
         self._source_sync_cancel = None
         self._group_current_question = ""
         self._chat_attachments = []
+        self._chat_items = []
+        self._chat_expanded = set()
+        self._chat_dialog_history = []
         self._drag_overlay = None
         self._drop_paths_key = None
         self._drag_timer = QTimer(self)
@@ -981,7 +984,7 @@ class MainWindow(QMainWindow):
         advanced = QLabel("数据与运行")
         advanced.setObjectName("NavSection")
         box.addWidget(advanced)
-        for index, text in ((11, "长期记忆归档"), (15, "场域编程"), (1, "细胞生态仿真"),
+        for index, text in ((11, "长期记忆归档"), (1, "细胞生态仿真"),
                             (2, "记忆 / 借阅"), (3, "运行记录"),
                             (4, "产物与档案"), (9, "浏览器"), (7, "接口测量")):
             add_nav(index, text)
@@ -4040,14 +4043,27 @@ print('已生成 验收摘要.csv 和 说明.md')
         root.setSpacing(12)
         top = QHBoxLayout()
         title_box = QVBoxLayout()
-        title = QLabel("本地对话")
+        title = QLabel("对话")
         title.setObjectName("PageTitle")
-        sub = QLabel("基于你的知识库回答 · 资料只在本轮使用，不自动入库")
+        sub = QLabel("右上角选择模型 · 本机小模型查知识库，外部 API 模型按已配置成员调用 · 附件与网页只在本轮使用，不自动入库")
         sub.setObjectName("Muted")
         title_box.addWidget(title)
         title_box.addWidget(sub)
         top.addLayout(title_box)
         top.addStretch(1)
+        self.chat_model_label = QLabel("模型")
+        self.chat_model_label.setObjectName("Muted")
+        top.addWidget(self.chat_model_label)
+        self.chat_model_box = QComboBox()
+        self.chat_model_box.setMinimumWidth(230)
+        self.chat_model_box.setToolTip("选择本轮对话使用的模型：本机小模型，或群聊里已配置的外部 API 成员")
+        self.chat_model_box.currentIndexChanged.connect(self._on_chat_model_changed)
+        top.addWidget(self.chat_model_box)
+        self.chat_model_manage = QPushButton("管理模型")
+        self.chat_model_manage.setObjectName("Ghost")
+        self.chat_model_manage.setToolTip("添加 / 编辑外部 API 模型（与群聊成员共用一套配置）")
+        self.chat_model_manage.clicked.connect(self.open_group_members)
+        top.addWidget(self.chat_model_manage)
         group_btn = QPushButton("多模型群聊  ↗")
         group_btn.setObjectName("Ghost")
         group_btn.clicked.connect(lambda: self.switch_page(8))
@@ -4056,6 +4072,7 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.chat_view = QTextBrowser()
         self.chat_view.setOpenExternalLinks(False)
         self.chat_view.setPlaceholderText("问点什么，或把文件 / 文件夹拖到下方输入框")
+        self.chat_view.anchorClicked.connect(self._chat_link_clicked)
         root.addWidget(self.chat_view, 1)
         self.chat_attachment_label = QLabel("")
         self.chat_attachment_label.setObjectName("Muted")
@@ -4095,6 +4112,24 @@ print('已生成 验收摘要.csv 和 说明.md')
         hint = QLabel("附件")
         hint.setObjectName("Muted")
         row.addWidget(hint)
+        self.chat_tool_btn = QToolButton()
+        self.chat_tool_btn.setToolTip("选择本轮本地对话可调用的工具（不勾选时只查本机知识库）")
+        self.chat_tool_btn.setPopupMode(QToolButton.InstantPopup)
+        self.chat_tool_menu = QMenu(self.chat_tool_btn)
+        self.chat_web_action = QAction("联网搜索 / 读取网页", self, checkable=True)
+        self.chat_web_action.setChecked(self.settings.value("chat/web_tools", True, bool))
+        self.chat_web_action.setToolTip(
+            "勾选后：本机模型可用 /web_search 关键词、/web_fetch 网址、/web_research 关键词，"
+            "或在句子里明确说“搜索/查一下最新…”；外部模型可自主调用 tools（不支持时自动降级）。"
+            "网页只作本轮临时材料，不自动入库或训练。")
+        self.chat_web_action.toggled.connect(self._sync_chat_tool_btn)
+        self.chat_tool_menu.addAction(self.chat_web_action)
+        self.chat_field_action = QAction("场域编程 · 组合并验证…", self)
+        self.chat_field_action.triggered.connect(self.open_chat_field_dialog)
+        self.chat_tool_menu.addAction(self.chat_field_action)
+        self.chat_tool_btn.setMenu(self.chat_tool_menu)
+        self._sync_chat_tool_btn()
+        row.addWidget(self.chat_tool_btn)
         row.addStretch(1)
         self.chat_send_btn = QPushButton("发送  ↑")
         self.chat_send_btn.setObjectName("Primary")
@@ -4103,6 +4138,7 @@ print('已生成 验收摘要.csv 和 说明.md')
         outer.addLayout(row)
         root.addWidget(composer)
         self.stack.addWidget(page)
+        self._refresh_chat_models()
 
     def show_attachment_menu(self, anchor, callback, clear_callback=None):
         menu = QMenu(self)
@@ -4186,6 +4222,279 @@ print('已生成 验收摘要.csv 和 说明.md')
         label.setText(text)
         label.setVisible(bool(text))
 
+    def _sync_chat_tool_btn(self, *_):
+        if not hasattr(self, "chat_tool_btn"):
+            return
+        on = bool(self.chat_web_action.isChecked())
+        self.chat_tool_btn.setText("工具 · 联网" if on else "工具")
+        self.settings.setValue("chat/web_tools", on)
+
+    def _refresh_chat_models(self):
+        """单聊模型下拉：本机小模型 + 群聊里已启用的外部 API 成员（同一套成员配置）。"""
+        if not hasattr(self, "chat_model_box"):
+            return
+        prev = self.settings.value("chat/model", "")
+        self.chat_model_box.blockSignals(True)
+        self.chat_model_box.clear()
+        for member in self.group_store.members():
+            if member.get("kind") == "local":
+                label = "小模型 · 本机（%s）" % (member.get("model") or "分子链检索")
+            else:
+                if not member.get("enabled", True):
+                    continue
+                label = "%s · %s" % (member.get("name") or "API",
+                                     member.get("model") or "外部模型")
+            self.chat_model_box.addItem(label, member.get("id"))
+        idx = self.chat_model_box.findData(prev)
+        self.chat_model_box.setCurrentIndex(idx if idx >= 0 else 0)
+        self.chat_model_box.blockSignals(False)
+        self._on_chat_model_changed()
+
+    def _on_chat_model_changed(self, *_):
+        if not hasattr(self, "chat_model_box"):
+            return
+        model_id = self.chat_model_box.currentData()
+        if model_id:
+            self.settings.setValue("chat/model", str(model_id))
+
+    def _chat_selected_member(self):
+        """当前单聊选中的外部成员；选中本机或找不到时返回 None（走本机分子链）。"""
+        if not hasattr(self, "chat_model_box"):
+            return None
+        model_id = self.chat_model_box.currentData()
+        for member in self.group_store.members():
+            if member.get("id") == model_id and member.get("kind") == "external":
+                return member
+        return None
+
+    def open_chat_field_dialog(self):
+        """场域编程收进聊天：从工具菜单发起组合验证，过程和结果都回到当前对话工作记忆。"""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("场域编程 · 组合并验证（结果记进聊天工作记忆）")
+        dlg.resize(580, 430)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("工作请求"))
+        need = QPlainTextEdit("统计表格行列并输出 JSON")
+        need.setMaximumHeight(84)
+        lay.addWidget(need)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("DATA 内输入"))
+        inp = QLineEdit("三行两列.csv")
+        inp.setPlaceholderText("可留空；相对小模型 DATA 目录")
+        row.addWidget(inp, 1)
+        lay.addLayout(row)
+        lay.addWidget(QLabel("验证断言 · 每行一条，最多 10 条"))
+        ass = QPlainTextEdit(r'regex:"rows"\s*:\s*3' + "\n" + r'regex:"cols"\s*:\s*2')
+        ass.setMaximumHeight(104)
+        lay.addWidget(ass)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.setObjectName("Ghost")
+        cancel.clicked.connect(dlg.reject)
+        go = QPushButton("组合并验证")
+        go.setObjectName("Primary")
+        btns.addWidget(cancel)
+        btns.addWidget(go)
+        lay.addLayout(btns)
+
+        def submit():
+            n = need.toPlainText().strip()
+            a = [x.strip() for x in ass.toPlainText().splitlines() if x.strip()]
+            if not n or not (1 <= len(a) <= 10):
+                QMessageBox.warning(dlg, "场域编程", "需求不能为空；断言必须为 1–10 条，每行一条。")
+                return
+            dlg.accept()
+            self._run_chat_field({"需求": n, "断言": a, "输入": inp.text().strip(),
+                                  "功能": "代码/表格", "目标": "str"})
+
+        go.clicked.connect(submit)
+        dlg.exec()
+
+    def _run_chat_field(self, payload):
+        shown = "场域编程（组合并验证）：" + str(payload.get("需求") or "")
+        self._chat_append_html(self._group_html("我", shown, "user"))
+        self._archive_live_message({
+            "id": uuid.uuid4().hex, "role": "user", "name": "我",
+            "content": shown, "ts": time.time()}, "chat")
+        self.chat_send_btn.setEnabled(False)
+
+        def work(_progress):
+            return self.bus.field_code(payload)
+
+        def ok(data):
+            status = data.get("状态", "未知") if isinstance(data, dict) else "未知"
+            lines = ["状态：%s" % status,
+                     "成品：%s" % (data.get("文件") or "无"),
+                     "原因：%s" % (data.get("原因") or "无")]
+            if isinstance(data, dict) and data.get("代码"):
+                lines.extend(["", "代码：", str(data["代码"])])
+            answer = "\n".join(lines)
+            self._chat_append_html(self._group_html("小模型 · 场域", answer, "assistant"))
+            self._archive_live_message({
+                "id": uuid.uuid4().hex, "role": "assistant", "name": "小模型 · 场域",
+                "content": answer, "ts": time.time()}, "chat")
+            evidence = [("场域验证", "状态：%s\n断言：%s" % (
+                status, "；".join(str(x) for x in (payload.get("断言") or []))))]
+            strategy = data.get("策略组") if isinstance(data, dict) and isinstance(data.get("策略组"), dict) else {}
+            if strategy:
+                evidence.append(("记忆权/工作权", self._field_code_mod_text(data, strategy)))
+            self._chat_append_evidence(evidence)
+            self._chat_dialog_history.append({"role": "user", "name": "我", "content": shown})
+            self._chat_dialog_history.append({"role": "assistant", "name": "小模型", "content": answer})
+            self._chat_dialog_history = self._chat_dialog_history[-40:]
+            bar = self.chat_view.verticalScrollBar()
+            bar.setValue(bar.maximum())
+
+        def err(msg):
+            self._chat_append_html(self._group_html("请求失败", msg, "system"))
+
+        self.run_job(work, ok, err,
+                     on_finished=lambda: self.chat_send_btn.setEnabled(True))
+
+    # 单聊视图：回答直接显示；来源/记忆权·工作权/记忆账/工具记录归入可折叠的“思考与出证”。
+    def _chat_append_html(self, html_text):
+        self._chat_items.append({"kind": "html", "html": html_text})
+        self.chat_view.append(html_text)
+
+    def _chat_append_evidence(self, blocks):
+        blocks = [(str(n), str(t)) for n, t in (blocks or []) if str(t or "").strip()]
+        if not blocks:
+            return
+        key = uuid.uuid4().hex
+        self._chat_items.append({"kind": "ev", "key": key, "blocks": blocks})
+        self.chat_view.append(self._chat_fold_html(key, blocks, False))
+
+    @classmethod
+    def _chat_fold_html(cls, key, blocks, expanded):
+        names = []
+        for name, _ in blocks:
+            if name not in names:
+                names.append(name)
+        arrow = "▾" if expanded else "▸"
+        act = "点击收起" if expanded else "点击展开"
+        label = "工作记忆与出证 · " + " / ".join(names)
+        return (f'<div align="center" style="margin:7px 0;">'
+                f'<a href="ev:{html.escape(str(key))}" '
+                f'style="color:{MUTED};font-weight:600;text-decoration:none;">'
+                f'{arrow} {html.escape(label)}（{act}）</a></div>')
+
+    def _chat_render(self):
+        bar = self.chat_view.verticalScrollBar()
+        pos = bar.value()
+        parts = []
+        for item in self._chat_items:
+            if item["kind"] == "html":
+                parts.append(item["html"])
+                continue
+            key, blocks = item["key"], item["blocks"]
+            expanded = key in self._chat_expanded
+            parts.append(self._chat_fold_html(key, blocks, expanded))
+            if expanded:
+                for name, text in blocks:
+                    parts.append(self._group_html(name, text, "system"))
+        self.chat_view.setHtml("".join(parts))
+        QTimer.singleShot(0, lambda: bar.setValue(min(pos, bar.maximum())))
+
+    def _chat_link_clicked(self, url):
+        value = url.toString()
+        if value.startswith("ev:"):
+            key = value[3:]
+            if key in self._chat_expanded:
+                self._chat_expanded.discard(key)
+            else:
+                self._chat_expanded.add(key)
+            self._chat_render()
+            return
+        self.open_group_link(url)
+
+    @staticmethod
+    def _chat_tool_text(events, notices=None):
+        lines = []
+        for event in events or []:
+            label = {"web_search": "搜索", "web_fetch": "读取网页",
+                     "web_research": "搜索并读取", "knowledge": "共享知识库",
+                     "tools": "工具兼容"}.get(event.get("name"), event.get("name"))
+            mark = "✓" if event.get("ok") else "!"
+            detail = str(event.get("argument") or "")
+            extra = str(event.get("summary") or "")
+            lines.append(f"{mark} {label}：{detail}" +
+                         (f"（{extra}）" if extra and extra != detail else ""))
+            for source in event.get("sources") or []:
+                url = str(source.get("url") or "")
+                title = str(source.get("title") or url)
+                if url:
+                    lines.append(f"  来源：{title}  {url}")
+        for note in (notices or [])[:6]:
+            lines.append("[工具说明] " + str(note))
+        return "\n".join(lines)
+
+    def _local_web_materials(self, parsed, fallback_text):
+        """单聊的本轮联网工具（复用群聊 web_tools 与显式指令解析）。
+
+        只产本轮临时材料，不写知识库、不训练；返回 (materials, events, notices)。
+        """
+        import web_tools
+        action = parsed.get("action")
+        query = str(parsed.get("query") or fallback_text or "").strip()
+        searches = [query] if action in ("web_search", "web_research") else []
+        urls = [parsed.get("url")] if action == "web_fetch" else []
+        materials, events, notices, search_items = [], [], [], []
+        for q in searches:
+            event = {"name": "web_search", "argument": q[:600], "ok": False,
+                     "summary": "准备搜索", "scheduler": parsed.get("reason") or "用户指定"}
+            try:
+                result = web_tools.execute_tool("web_search", {"query": q, "count": 5})
+                items = result.get("results") or []
+                event.update(ok=True, summary="%s %d 条结果" % (
+                    result.get("source") or "网页", len(items)))
+                event["sources"] = [
+                    {"title": str(item.get("title") or "")[:200],
+                     "url": str(item.get("url") or "")[:1000]}
+                    for item in items[:5] if item.get("url")]
+                for item in items[:5]:
+                    if not item.get("url"):
+                        continue
+                    search_items.append({
+                        "url": item["url"],
+                        "title": str(item.get("title") or item["url"])[:300],
+                        "content": str(item.get("snippet") or "")[:1800],
+                        "kind": "搜索摘要"})
+                if action == "web_research":
+                    urls.extend(item["url"] for item in items[:2] if item.get("url"))
+            except Exception as exc:
+                event.update(ok=False, summary=str(exc)[:500])
+                notices.append("搜索工具失败：%s；未使用搜索结果。" % str(exc)[:500])
+            events.append(event)
+        if action == "web_search":
+            materials.extend(search_items)
+        seen = set()
+        for url in urls:
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            event = {"name": "web_fetch", "argument": url[:600], "ok": False,
+                     "summary": "准备读取", "scheduler": parsed.get("reason") or "用户指定"}
+            try:
+                result = web_tools.execute_tool("web_fetch", {"url": url})
+                event.update(ok=True, summary=(
+                    result.get("title") or result.get("url") or "")[:300])
+                event["sources"] = [{"title": event["summary"] or url,
+                                     "url": str(result.get("url") or url)[:1000]}]
+                materials.append({"url": result.get("url") or url,
+                                  "title": result.get("title") or "",
+                                  "content": result.get("content") or "",
+                                  "kind": "已读正文"})
+            except Exception as exc:
+                event.update(ok=False, summary=str(exc)[:500])
+                notices.append("网页读取失败：%s；%s" % (url, str(exc)[:300]))
+            events.append(event)
+        if action == "web_research":
+            materials.extend(search_items[:4])
+        if not materials:
+            notices.append("本轮没有取得可用网页材料；以下只查询已入库分子链。")
+        return materials, events, notices
+
     def send_chat(self):
         text = self.chat_input.toPlainText().strip()
         if not text and not self._chat_attachments:
@@ -4196,7 +4505,7 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.chat_input.clear()
         self.clear_chat_attachments()
         shown = display + (("\n[" + summary + "]") if summary else "")
-        self.chat_view.append(self._group_html("我", shown, "user"))
+        self._chat_append_html(self._group_html("我", shown, "user"))
         self._archive_live_message({
             "id": uuid.uuid4().hex, "role": "user", "name": "我",
             "content": shown, "ts": time.time()}, "chat")
@@ -4204,20 +4513,83 @@ print('已生成 验收摘要.csv 和 说明.md')
         # 附件正文通过“网页材料”作为本轮临时检索数据单独传递；
         # “文本”只保留用户问题，避免整篇文件污染检索 query 和消息显示。
         prompt = display
+        use_tools = bool(self.chat_web_action.isChecked())
+        member = self._chat_selected_member()      # None=本机小模型；否则选中的外部 API 成员
 
         def work(_progress):
-            return self.bus.chat(prompt, web_materials=materials[:6])
+            if member is not None:
+                # 外部模型：沿用群聊同一套接口调用；勾了联网则允许模型自主 tool_calls。
+                history = list(self._chat_dialog_history)
+                attachment_prompt = chat_attachments.format_for_prompt(materials)
+                messages = build_context(
+                    member, history, prompt, attachment=attachment_prompt)
+                tool_events, tool_notices = [], []
+                if use_tools:
+                    try:
+                        result = research_external(
+                            member, messages, on_tool=lambda e: tool_events.append(e))
+                        answer = str(result.get("content") or "")
+                        tool_events.extend(result.get("tool_events") or [])
+                    except GroupError as exc:
+                        text = str(exc).lower()
+                        if ("http 400" in text and any(
+                                w in text for w in ("tool", "function", "tools", "tool_calls"))):
+                            ev = {"name": "tools", "argument": "当前模型/网关",
+                                  "ok": False,
+                                  "summary": "不支持 tools，已降级为普通回答；本轮未联网"}
+                            tool_events.append(ev)
+                            answer = str(generate_external(member, messages) or "")
+                        else:
+                            raise
+                else:
+                    answer = str(generate_external(member, messages) or "")
+                if not answer.strip():
+                    raise GroupError("外部模型返回空回答")
+                return {"data": {"答": answer, "命": []}, "events": tool_events,
+                        "notices": tool_notices, "materials": [], "external": True,
+                        "speaker": member.get("name") or "外部模型"}
+            low = prompt.strip().lower()
+            if (any(low.startswith(x) for x in ("/web_search", "/web_fetch", "/web_research",
+                                                "/search ", "/fetch "))
+                    and not use_tools):
+                raise GroupError("联网工具未开启：点输入框下方「工具」勾选“联网搜索 / 读取网页”后再试。")
+            parsed = parse_local_tool_request(prompt, enabled=use_tools)
+            tool_materials, tool_events, tool_notices = [], [], []
+            if parsed:
+                tool_materials, tool_events, tool_notices = self._local_web_materials(parsed, prompt)
+            selected = chat_attachments.select_temporary_materials(
+                materials, tool_materials, limit=6)
+            data = self.bus.chat(prompt, web_materials=selected)
+            return {"data": data, "events": tool_events, "notices": tool_notices,
+                    "parsed": parsed, "materials": selected, "external": False,
+                    "speaker": "小模型"}
 
-        def ok(data):
+        def ok(result):
+            data = result.get("data") if isinstance(result, dict) else result
+            tool_events = result.get("events") if isinstance(result, dict) else None
+            tool_notices = result.get("notices") if isinstance(result, dict) else None
+            used_materials = (result.get("materials") if isinstance(result, dict) else None) or []
+            speaker = str((result.get("speaker") if isinstance(result, dict) else None) or "小模型")
             answer = data.get("答", "") if isinstance(data, dict) else str(data)
-            self.chat_view.append(self._group_html("小模型", answer, "assistant"))
+            self._chat_append_html(self._group_html(speaker, answer, "assistant"))
             self._archive_live_message({
-                "id": uuid.uuid4().hex, "role": "assistant", "name": "小模型",
+                "id": uuid.uuid4().hex, "role": "assistant", "name": speaker,
                 "content": answer, "ts": time.time()}, "chat")
-            if materials and (not isinstance(data, dict) or "临时材料数" not in data):
-                self.chat_view.append(self._group_html(
-                    "附件提醒", "当前总线是旧版，未接收本轮附件。请完全退出并换成新版总线/完整包后再发送。",
+            self._chat_dialog_history.append({"role": "user", "name": "我", "content": prompt})
+            self._chat_dialog_history.append({"role": "assistant", "name": speaker,
+                                              "content": answer})
+            self._chat_dialog_history = self._chat_dialog_history[-40:]
+            if used_materials and (not isinstance(data, dict) or "临时材料数" not in data):
+                self._chat_append_html(self._group_html(
+                    "附件提醒", "当前总线是旧版，未接收本轮附件/网页材料。请完全退出并换成新版总线/完整包后再发送。",
                     "system"))
+            evidence = []
+            tool_text = self._chat_tool_text(tool_events, tool_notices)
+            if tool_text:
+                evidence.append(("工具调用", tool_text))
+                self._archive_live_message({
+                    "id": uuid.uuid4().hex, "role": "system", "name": "工具调用",
+                    "content": tool_text, "ts": time.time()}, "chat")
             hits = data.get("命", []) if isinstance(data, dict) else []
             if hits:
                 sources = []
@@ -4226,14 +4598,14 @@ print('已生成 验收摘要.csv 和 说明.md')
                         sources.append(str(hit.get("文件") or hit.get("来源") or hit.get("句", ""))[:180])
                 if sources:
                     source_text = "\n".join("· " + s for s in sources)
-                    self.chat_view.append(self._group_html("来源", source_text, "system"))
+                    evidence.append(("来源", source_text))
                     self._archive_live_message({
                         "id": uuid.uuid4().hex, "role": "system", "name": "来源",
                         "content": source_text, "ts": time.time()}, "chat")
             # 判据 CE：前台并列出证——工作权（当前事件）与记忆权（长期慢权）两组并排显示。
             并列行 = self._并列权文本(hits, (data.get("片段并列出证") if isinstance(data, dict) else None))
             if 并列行:
-                self.chat_view.append(self._group_html("记忆权/工作权", 并列行, "system"))
+                evidence.append(("记忆权/工作权", 并列行))
                 self._archive_live_message({
                     "id": uuid.uuid4().hex, "role": "system", "name": "记忆权/工作权",
                     "content": 并列行, "ts": time.time()}, "chat")
@@ -4241,14 +4613,16 @@ print('已生成 验收摘要.csv 和 说明.md')
             账行 = self._记忆账文本((data.get("账") if isinstance(data, dict) else None),
                                    (data.get("联想") if isinstance(data, dict) else None))
             if 账行:
-                self.chat_view.append(self._group_html("记忆账", 账行, "system"))
+                evidence.append(("记忆账", 账行))
                 self._archive_live_message({
                     "id": uuid.uuid4().hex, "role": "system", "name": "记忆账",
                     "content": 账行, "ts": time.time()}, "chat")
-            self._group_scroll_bottom()
+            self._chat_append_evidence(evidence)
+            bar = self.chat_view.verticalScrollBar()
+            bar.setValue(bar.maximum())
 
         def err(msg):
-            self.chat_view.append(self._group_html("请求失败", msg, "system"))
+            self._chat_append_html(self._group_html("请求失败", msg, "system"))
             self._archive_live_message({
                 "id": uuid.uuid4().hex, "role": "system", "name": "请求失败",
                 "content": msg, "ts": time.time()}, "chat")
@@ -8174,6 +8548,8 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.group_members.blockSignals(False)
 
         previous_host = self.group_host.currentData() if hasattr(self, "group_host") else None
+        if hasattr(self, "chat_model_box"):
+            self._refresh_chat_models()
         self.group_host.blockSignals(True)
         self.group_host.clear()
         for member in members:

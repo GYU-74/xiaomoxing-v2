@@ -181,7 +181,8 @@ class 睡窗拒工(RuntimeError):
 class 场域编程会话:
     种类 = "场域编程"
 
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, 入账=None):
+        self.入账 = 入账          # 可选：把验证结果同步写进同一份记忆账（判据 CG）
         self.data_dir = os.path.realpath(data_dir)
         self.root = os.path.join(self.data_dir, "场域编程")
         os.makedirs(self.root, exist_ok=True)
@@ -553,6 +554,14 @@ class 场域编程会话:
     def _引擎拍(self, 批, 事件=None):
         前 = self.yishi.状态()
         后 = self.yishi.外部拍(批)
+        if callable(self.入账):       # 场域结果进同一份记忆账：工作记忆里可读、可回馈，不再只活在场域自己会话里
+            for item in 批:
+                try:
+                    self.入账(str(item.get("文") or ""), 源=str(item.get("源") or "真"),
+                              权=float(item.get("权", 1.0)), 维=item.get("维"),
+                              题=item.get("题"), 极=int(item.get("极", 1)))
+                except Exception:
+                    pass
         self.state["引擎批"].append(list(批))
         if 事件:
             self.state["工作事件"].extend(事件)

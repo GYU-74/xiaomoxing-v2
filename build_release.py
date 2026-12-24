@@ -333,7 +333,7 @@ def write_app(root, files=APP_FILES, assets=False):
             data = config_bytes(data)
         (app / name).parent.mkdir(parents=True, exist_ok=True)
         (app / name).write_bytes(data)
-    for dirname in ("EVA训练手册", "模型库"):
+    for dirname in ("EVA训练手册", "模型库", "样例_锚"):
         shutil.copytree(HERE / dirname, app / dirname, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     if assets:
