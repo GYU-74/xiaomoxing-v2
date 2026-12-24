@@ -967,27 +967,37 @@ class MainWindow(QMainWindow):
         box.addWidget(sub)
         self.nav_buttons = [None] * 16
 
-        def add_nav(index, text):
+        def add_nav(index, text, layout=None):
             btn = QPushButton(text)
             btn.setObjectName("Nav")
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, n=index: self.switch_page(n))
             self.nav_buttons[index] = btn
-            box.addWidget(btn)
+            (layout or box).addWidget(btn)
             return btn
 
-        for index, text in ((13, "实战工作台"), (14, "开发者工作台"), (8, "共同台 / 群聊"),
-                            (0, "单聊助手"), (5, "知识库"), (10, "模型训练"),
-                            (12, "EVA 训练手册")):
+        for index, text in ((0, "对话"), (8, "群聊"), (1, "训练 · 细胞"),
+                            (11, "记忆归档"), (10, "模型训练")):
             add_nav(index, text)
-        advanced = QLabel("数据与运行")
-        advanced.setObjectName("NavSection")
-        box.addWidget(advanced)
-        for index, text in ((11, "长期记忆归档"), (1, "细胞生态仿真"),
-                            (2, "记忆 / 借阅"), (3, "运行记录"),
+        self.nav_more_btn = QToolButton()
+        self.nav_more_btn.setText("更多工具 ▸")
+        self.nav_more_btn.setObjectName("Ghost")
+        self.nav_more_btn.setCursor(Qt.PointingHandCursor)
+        self.nav_more_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.nav_more_btn.clicked.connect(self._toggle_more_tools)
+        box.addWidget(self.nav_more_btn)
+        self.nav_more_box = QWidget()
+        more_lay = QVBoxLayout(self.nav_more_box)
+        more_lay.setContentsMargins(0, 0, 0, 0)
+        more_lay.setSpacing(4)
+        box.addWidget(self.nav_more_box)
+        for index, text in ((13, "实战工作台"), (14, "开发者工作台"), (5, "知识库"),
+                            (12, "EVA 训练手册"), (2, "记忆 / 借阅"), (3, "运行记录"),
                             (4, "产物与档案"), (9, "浏览器"), (7, "接口测量")):
-            add_nav(index, text)
+            add_nav(index, text, more_lay)
+        self.nav_more_box.setVisible(False)
+        self._more_tools_open = False
         box.addStretch(1)
         self.group_badge = QLabel("群聊 · 0 位启用")
         self.group_badge.setObjectName("Muted")
@@ -1328,10 +1338,19 @@ class MainWindow(QMainWindow):
         self.settings.remove("layout/center_state")
         self.settings.remove("layout/workspace_state")
 
+    def _toggle_more_tools(self):
+        self._more_tools_open = not getattr(self, "_more_tools_open", False)
+        self.nav_more_box.setVisible(self._more_tools_open)
+        self.nav_more_btn.setText("收起工具 ▾" if self._more_tools_open else "更多工具 ▸")
+
     def switch_page(self, index):
         self._hide_drag_overlay()
         if getattr(self, "_output_expanded", False):
             self._restore_output_size()
+        btn = self.nav_buttons[index] if 0 <= index < len(self.nav_buttons) else None
+        if btn is not None and getattr(self, "nav_more_box", None) is not None \
+                and self.nav_more_box.isAncestorOf(btn) and not getattr(self, "_more_tools_open", False):
+            self._toggle_more_tools()
         self.stack.setCurrentIndex(index)
         self.editor_tab.setText("  " + self.PAGE_TITLES.get(index, "工作台"))
         for i, btn in enumerate(self.nav_buttons):
@@ -10029,15 +10048,13 @@ def main():
     app.setStyleSheet(STYLE)
     font = QFont("Microsoft YaHei UI", 10)
     app.setFont(font)
-    if "--classic" in sys.argv or os.environ.get("XIAOMOXING_CLASSIC") == "1":
-        win = MainWindow()
+    if "--v8" in sys.argv or os.environ.get("XIAOMOXING_V8") == "1":
+        # V8 复合工作台（IDE+Agent）保留为高级入口；日常默认走简洁对话窗口。
+        from workbench_v8 import Workbench
+        win = Workbench(classic=None)
         win.show()
     else:
-        # V8 默认使用复合工作台；经典窗口作为总线/任务宿主和旧功能入口，
-        # 先创建但不显示，避免启动时两个主窗口同时抢焦点。
-        from workbench_v8 import Workbench
-        # 经典窗口按需创建；启动 V8 时不实例化其主浏览器，避免两套 UI 同时占资源。
-        win = Workbench(classic=None)
+        win = MainWindow()
         win.show()
     sys.exit(app.exec())
 
