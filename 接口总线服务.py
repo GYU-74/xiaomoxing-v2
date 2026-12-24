@@ -679,6 +679,26 @@ def _执行闸(判词们):
     return True, ""
 
 
+def _多巴胺奖励(账, 题, 旧似, 新似, 有证):
+    """判据 DN：多巴胺只奖"误差消解 + 有外部证据"，不奖"自己说学会了"。
+
+    r = Q×ΔE（《类多巴胺内驱公式包》里 α/β/γ 未定，故只取误差项，不编系数）；
+    ΔE 不可测就 UNKNOWN、不打分，绝不当 0。同题无新证据 → Q=0 → r=0（不刷奖励）。
+    """
+    if 旧似 is None or 新似 is None:
+        return None, "ΔE 不可测（缺前/后同一题的可比证据）→ UNKNOWN，不打分"
+    ΔE = float(新似) - float(旧似)
+    Q = 1 if 有证 else 0
+    r = Q * ΔE
+    try:
+        账.入流("奖励：r=%+.4f｜ΔE=%+.4f｜Q=%d" % (r, ΔE, Q), 源="多巴胺", 权=1.0,
+                维={"r": r, "ΔE": ΔE, "相似": float(新似), "Q": float(Q)},
+                题="奖励:" + str(题))
+    except Exception:
+        pass
+    return r, ("" if Q else "无外部证据，Q=0：自己说学会了不算")
+
+
 def chat_query(text, 临时材料=None, 窗口=None):
     """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
     text = str(text or "")
@@ -922,6 +942,8 @@ def chat_query(text, 临时材料=None, 窗口=None):
         # 以问为 query 对命中候选做 attention 聚合，输出仍是向量（不塌标量）。
         组合, 组合权 = 组合维(
             问维表, [h.get("分解维") or (h.get("账") or {}).get("维表") or {} for h in 命中])
+        # 判据 DN 在本轮答定型之后算（要能拿旧答与新答各算一次相似）。
+        奖, 奖因 = None, ""
         for h in 网页命中:
             h["并列权"] = 并列权_语料(text, h.get("句", ""))
         if 工具文:
@@ -957,6 +979,30 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 答维, _ = _先分解(答)               # 判据 DE4：只有新答才拆一次
             except Exception:
                 答维 = {}
+        # 判据 DN：多巴胺——只奖"误差消解 + 有外部证据"，同题无新证据不刷奖励。
+        if 账 and text.strip():
+            try:
+                def _似(维图):
+                    _b = 维比(问维表, 维图 or {})
+                    return (sum(_b.values()) / len(_b)) if _b else None
+                旧奖 = 账.按题取活("奖励:" + text.strip())
+                旧似 = float((旧奖[0].get("维") or {}).get("相似")) if 旧奖 else None
+                if 旧似 is None and 记答:
+                    旧似 = _似(记答[0].get("维"))
+                新似 = None
+                if 组合权:
+                    新似 = sum(float(x.get("相似") or 0) for x in 组合权) / len(组合权)
+                elif 工具文:
+                    _v, _ = _先分解(工具文)
+                    新似 = _似(_v)
+                elif 答维:
+                    新似 = _似(答维)
+                elif 记答:
+                    新似 = _似(记答[0].get("维"))     # 同一答案：ΔE=0，不奖励也不扣
+                有证 = bool(工具文) or bool(网页命中) or bool(临时材料)
+                奖, 奖因 = _多巴胺奖励(账, text.strip(), 旧似, 新似, 有证)
+            except Exception as e:
+                奖, 奖因 = None, "奖励算不出来：%s" % e
         # 判据 DG3：这一窗口自己说过的话也是实时权重——问句与答句一并在窗口态里，
         # 下一轮不必再全文检索就能接着算（掉电即失，可从账重放重建）。
         if 窗口:
@@ -988,6 +1034,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 "答源": 答源,
                 "动作": 动作,
                 "权值": 权值,
+                "奖励": {"r": 奖, "说明": 奖因},
                 "记忆接管": bool(记答),
                 "窗口": {"名": str(窗口 or ""), "句数": len(窗口句(窗口)) if 窗口 else 0,
                          "本次在窗口里算": bool(窗命中)},
