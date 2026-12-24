@@ -721,14 +721,17 @@ def 相撞(候选维们, 问维):
     for i in range(len(候选维们)):
         for j in range(i + 1, len(候选维们)):
             vi, vj = 候选维们[i], 候选维们[j]
-            ai, aj = _均(维比(问维 or {}, vi)), _均(维比(问维 or {}, vj))
             键 = set(vi) | set(vj)
-            # 彼此相似要按"两边各自的值"逐维比，缺维取 0——这样"苹果=水果"与"苹果=手机"
-            # 会在水果/手机这两维上拉开差距，而不是被并集最大值抹平。
-            ij = sum(1.0 - min(1.0, abs(float(vi.get(k, 0) or 0) - float(vj.get(k, 0) or 0)))
-                     for k in 键) / len(键) if 键 else None
-            if ai is None or aj is None or ij is None:
+            if not 键 or not 问维:
                 continue
+            # 三个相似必须算在同一个键集上（两候选的并集），否则"对问"按问维数取均值、
+            # "彼此"按并集取均值，两个均值量纲不同，比出来就是假的。
+            def _对(k, v):
+                return 1.0 - min(1.0, abs(float(问维.get(k, 0) or 0) - float(v.get(k, 0) or 0)))
+            ai = sum(_对(k, vi) for k in 键) / len(键)
+            aj = sum(_对(k, vj) for k in 键) / len(键)
+            ij = sum(1.0 - min(1.0, abs(float(vi.get(k, 0) or 0) - float(vj.get(k, 0) or 0)))
+                     for k in 键) / len(键)
             if ij < min(ai, aj):
                 return True, {"对问": [round(ai, 6), round(aj, 6)],
                               "彼此": round(ij, 6), "候选": [i, j]}
