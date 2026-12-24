@@ -212,9 +212,75 @@ def _写文件(请求, cfg):
     return {"文": "已写入 %s（%d 字）" % (p, len(文)), "证据": [p], "产物": p}
 
 
+def _列目录(请求, cfg):
+    """列一个目录：名字 + 大小；相对路径以配置的目录为根。"""
+    路径 = str(请求 or "").strip() or "."
+    p = 路径 if os.path.isabs(路径) else os.path.join(str(cfg.get("目录") or "."), 路径)
+    if not os.path.isdir(p):
+        return {"文": "不是目录：%s" % p, "证据": [p]}
+    行 = []
+    for 名 in sorted(os.listdir(p)):
+        q = os.path.join(p, 名)
+        try:
+            大小 = os.path.getsize(q)
+        except OSError:
+            大小 = 0
+        行.append("%s%s  %d" % (名, "/" if os.path.isdir(q) else "", 大小))
+    return {"文": "\n".join(行) or "（空目录）", "证据": [p], "产物": p}
+
+
+def _执行命令(请求, cfg):
+    """跑一条 shell 命令，返回退出码与输出；工作目录默认是配置的目录。"""
+    命令 = str(请求 or "").strip()
+    if not 命令:
+        return {"文": "没有给命令", "证据": []}
+    import subprocess
+    try:
+        r = subprocess.run(命令, shell=True, cwd=str(cfg.get("目录") or "."),
+                           capture_output=True, text=True, errors="replace")
+    except Exception as e:
+        return {"文": "命令没跑起来：%s" % e, "证据": [命令]}
+    出 = ((r.stdout or "") + (r.stderr or "")).strip()
+    return {"文": "退出码 %d\n%s" % (r.returncode, 出), "证据": [命令],
+            "产物": str(cfg.get("目录") or ".")}
+
+
+def _改代码(请求, cfg):
+    """改代码：<路径>|||<旧段>|||<新段>——只替换命中的那一段，报告替换处数。"""
+    段 = str(请求 or "").split("|||")
+    if len(段) < 3:
+        return {"文": "格式：改代码：<路径>|||<旧段>|||<新段>", "证据": []}
+    路径 = 段[0].strip()
+    旧, 新 = 段[1], "|||".join(段[2:])
+    if not 路径 or not 旧:
+        return {"文": "路径或旧段为空", "证据": []}
+    p = 路径 if os.path.isabs(路径) else os.path.join(str(cfg.get("目录") or "."), 路径)
+    if not os.path.isfile(p):
+        return {"文": "读不到：%s" % p, "证据": [p]}
+    try:
+        with open(p, encoding="utf-8") as f:
+            原文 = f.read()
+    except Exception as e:
+        return {"文": "读文件失败：%s" % e, "证据": [p]}
+    处 = 原文.count(旧)
+    if not 处:
+        return {"文": "没找到要改的那段，未改动：%s" % p, "证据": [p]}
+    try:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(原文.replace(旧, 新))
+    except Exception as e:
+        return {"文": "写回失败：%s" % e, "证据": [p]}
+    return {"文": "已改 %s：替换 %d 处" % (p, 处), "证据": [p], "产物": p}
+
+
 注册("读文件", _读文件, 描述="读一个文本文件并返回全文；相对路径以数据目录为根。",
   开=True)
 注册("写文件", _写文件, 描述="把内容写入文件（请求：路径|||内容）；相对路径以数据目录为根。",
+  开=True)
+注册("改代码", _改代码, 描述="替换文件里的一段（请求：路径|||旧段|||新段），报告替换处数。",
+  开=True)
+注册("列目录", _列目录, 描述="列目录内容与大小；相对路径以数据目录为根。", 开=True)
+注册("执行命令", _执行命令, 描述="跑一条 shell 命令并返回退出码与输出；工作目录是数据目录。",
   开=True)
 注册("图像", _图像, 描述="对本地图片做场外分解，返回五维摘要（不是语义识别）。",
     模态="图", 维=["字", "码", "色", "声", "构"], 开=False)

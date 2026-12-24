@@ -53,6 +53,28 @@ def main():
         判(bool(权值) and all(isinstance(x.get("权"), float) for x in 权值),
            "DI5 权值是纯浮点数，不套壳",
            {"例": [x.get("权") for x in 权值[:3]]})
+
+        r6, _ = m.chat_query("列目录：产出", None, "窗T")
+        判(r6.get("答源") == "工具" and "a.txt" in str(r6.get("答") or ""),
+           "DI6 列目录：真的列出文件与大小", {"答": str(r6.get("答"))[:24]})
+
+        r7, _ = m.chat_query("执行命令：echo 未央姐姐", None, "窗T")
+        判(r7.get("答源") == "工具" and "未央姐姐" in str(r7.get("答") or "")
+           and "退出码 0" in str(r7.get("答") or ""),
+           "DI7 执行命令：真的跑起来并回退出码", {"答": str(r7.get("答"))[:24]})
+
+        r8, _ = m.chat_query("改代码：产出/a.txt|||蓝衣服和阳光|||蓝衣服和夕阳", None, "窗T")
+        新文 = open(路径, encoding="utf-8").read()
+        判("替换 1 处" in str(r8.get("答") or "") and "夕阳" in 新文,
+           "DI8 改代码：只换那一段并报处数", {"答": str(r8.get("答"))[:30], "文": 新文})
+
+        r9, _ = m.chat_query("改代码：产出/a.txt|||不存在的段|||随便", None, "窗T")
+        判("未改动" in str(r9.get("答") or ""),
+           "DI9 改代码：找不到就不动文件（不瞎写）", {"答": str(r9.get("答"))[:30]})
+
+        dos9 = [x.get("做") for x in (r9.get("动作") or [])]
+        判("改代码" in dos9 and "维比排序" not in dos9,
+           "DI10 工具命令不跑检索、动作只写工具", {"动作": dos9})
     finally:
         shutil.rmtree(TD, ignore_errors=True)
     print("\n合计 通过 %d / 未过 %d" % (通过, 未过))
