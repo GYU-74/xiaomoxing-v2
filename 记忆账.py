@@ -38,6 +38,37 @@ def _规维(反馈):
     return {}
 
 
+# 判据 CZ：达权1且逐维占优即可覆盖同题旧判断；死锁/契约/命名日三类身份不覆盖。
+# 这是身份名（数据），不是数值常数。
+锁源 = frozenset({"死锁", "契约", "命名"})
+锁题前缀 = ("死锁:", "契约:", "命名:")
+
+
+def _是锁(源, 题):
+    """该事件是不是不可覆盖的三类身份之一。"""
+    return str(源 or "") in 锁源 or any(str(题 or "").startswith(p) for p in 锁题前缀)
+
+
+def _占优(新维, 新权, 旧维, 旧权):
+    """判据 CZ：逐维不等式占优（每维≥且至少一维>）；两边都无维时以权为唯一维。
+
+    与场域并列层同一语义，不合成总分；平手（全维相等）不算赢。
+    """
+    新维 = 新维 or {}
+    旧维 = 旧维 or {}
+    if not 新维 and not 旧维:
+        return float(新权) > float(旧权)
+    严 = False
+    for k in set(新维) | set(旧维):
+        a = float(新维.get(k, 0.0) or 0.0)
+        b = float(旧维.get(k, 0.0) or 0.0)
+        if a < b:
+            return False
+        if a > b:
+            严 = True
+    return 严
+
+
 def sha16(文):
     return hashlib.sha256(str(文 or "").encode("utf-8")).hexdigest()[:16]
 
@@ -187,7 +218,37 @@ class 记忆账:
             "权": float(d.get("权", 1.0)),
             "维": d.get("维") or {},
         }])
-        return {"拍": int(self.宿主.机.拍)}
+        覆 = self._定覆盖(d)          # 判据 CZ：达权1且占优则覆盖同题旧判断
+        return {"拍": int(self.宿主.机.拍), "覆盖": 覆}
+
+    def _定覆盖(self, d):
+        """判据 CZ：同题内 达权1 且 逐维占优 → 旧断言置 态=覆盖。
+
+        死锁/契约/命名日三类身份不覆盖、也不去覆盖别人。实时与起机重放走同一函数，
+        所以覆盖不写日志也能重放出来。
+        """
+        文 = str(d.get("文") or "")
+        题 = str(d.get("题") or 自动题(文))
+        权 = float(d.get("权", 1.0))
+        源 = str(d.get("源") or "真人")
+        维 = _规维(d.get("维"))
+        if 权 < 1.0 or _是锁(源, 题):
+            return []
+        覆 = []
+        for a in list(self.宿主.缓):
+            if str(getattr(a, "文", "")) == 文:
+                continue                      # 不跟自己比
+            if str(getattr(a, "题", "")) != 题:
+                continue                      # 只覆盖同题
+            if str(getattr(a, "态", "活")) != "活":
+                continue                      # 已被睡窗/覆盖处理过的不重复记
+            if _是锁(getattr(a, "源", ""), getattr(a, "题", "")):
+                continue                      # 锁定的判断不可覆盖
+            if _占优(维, 权, _规维(getattr(a, "维", None)), float(getattr(a, "权", 0) or 0)):
+                a.态 = "覆盖"
+                覆.append({"文": getattr(a, "文", ""), "源": getattr(a, "源", ""),
+                           "拍": int(getattr(a, "生", 0) or 0)})
+        return 覆
 
     def _一拍多(self, 行们):
         """并列式：同一拍内多条入流，谁也不吞谁（不合成总分）。"""
@@ -251,6 +312,8 @@ class 记忆账:
         with self._锁:
             r = self._一拍(行)
             行["拍"] = r["拍"] if r else int(self.宿主.机.拍)
+            if r and r.get("覆盖"):
+                行["覆盖"] = r["覆盖"]
             if 记:
                 with open(self.日志, "a", encoding="utf-8") as f:
                     f.write(json.dumps(行, ensure_ascii=False) + "\n")
@@ -341,7 +404,9 @@ class 记忆账:
                     最强 = v
             活 = [a for a in self.宿主.缓 if a.文 == 文]
             印 = self.索引.get(文) or {}
-            末 = 活[-1] if 活 else None   # 同句多次入流：以最末一条断言语为准（两源只叠拍序，不覆盖账）
+            # 判据 CZ：被覆盖的不再算“现行”，读W 取现行的最后一条；被覆盖数照实出证。
+            现行 = [a for a in 活 if str(getattr(a, "态", "活")) == "活"]
+            末 = (现行 or 活)[-1] if (现行 or 活) else None
             # 位与权是两件事（职衔／职务）：
             #   权＝这份量在账上的份量，实时涨落；
             #   位＝DNA 链上的席位，只收“达到 1”的条目，同链按**上链时间**排（第一天 > 吃饭）。
@@ -387,8 +452,9 @@ class 记忆账:
                 "无尺": bool(末 is not None and 根权 <= 0),
                 "在册": bool(活) or (文 in self.索引),   # 断言可被忘，账（日志）不丢
                 "态": 末.态 if 末 else "未入流",
+                "被覆盖": max(0, len(活) - len(现行)),
                 "源": 末.源 if 末 else (印.get("源") or ""),
-                "印证": max([int(a.印证) for a in 活], default=0),
+                "印证": max([int(a.印证) for a in 现行], default=0),
                 "拍": 末.生 if 末 else 印.get("拍"),
                 "入流次数": 印.get("次数", 0),
                 "最近入流": ({"拍": 印.get("拍"), "时": 印.get("时"),
