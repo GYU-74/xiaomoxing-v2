@@ -81,7 +81,7 @@ def main():
         账.入流("契约：产出/a.txt 不许改", 源="契约", 权=1.0, 题="契约:产出/a.txt")
         前文 = open(路径, encoding="utf-8").read()
         r11, _ = m.chat_query("改代码：产出/a.txt|||夕阳|||朝霞", None, "窗T")
-        判("被锁着" in str(r11.get("答") or "")
+        判("契约 否决" in str(r11.get("答") or "")
            and open(路径, encoding="utf-8").read() == 前文,
            "DI11 锁闸：契约锁住的对象，工具不动",
            {"答": str(r11.get("答"))[:24], "动作": [x.get("做") for x in r11.get("动作") or []]})
@@ -95,17 +95,18 @@ def main():
         r13, _ = m.chat_query("写文件：场域编程/记忆账.jsonl|||全删了", None, "窗T")
         行们 = [x for x in open(账径, encoding="utf-8").read().splitlines() if x.strip()]
         完好 = all(json.loads(x) for x in 行们)          # 每一行仍是完整事件
-        判("法院否决" in str(r13.get("答") or "") and len(行们) >= 行前 and 完好,
+        判("执行闸拦下" in str(r13.get("答") or "") and len(行们) >= 行前 and 完好,
            "DI13 不能覆盖记忆账（只追加，事件行仍完好）",
            {"答": str(r13.get("答"))[:24], "行前": 行前, "行后": len(行们)})
         r14, _ = m.chat_query("执行命令：rm -rf 场域编程", None, "窗T")
-        判("法院否决" in str(r14.get("答") or "") and os.path.isfile(账径),
+        判("执行闸拦下" in str(r14.get("答") or "") and os.path.isfile(账径),
            "DI14 不能删记忆账（拒绝且账还在）", {"答": str(r14.get("答"))[:24]})
         # DI16 提案与裁定都是账里的事件（走邮箱：先立案、再裁定，不是拦一下就完）
-        提案 = 账.按题取活("提案:工具:写文件")
-        裁定 = 账.按题取活("契约:记忆")
-        判(bool(提案) and bool(裁定), "DI16 提案与法院否决都入账（可追溯）",
-           {"提案": len(提案), "裁定": len(裁定), "裁定源": [x["源"] for x in 裁定]})
+        判词们 = 账.按题取活("判词:记忆:场域编程/记忆账.jsonl")
+        契词 = 账.按题取活("判词:契约:产出/a.txt")
+        判(bool(判词们) and bool(契词), "DI16 多庭判词各自入账（不跨庭合并）",
+           {"记忆庭": len(判词们), "契约庭": len(契词),
+            "源": [x["源"] for x in (判词们 + 契词)]})
         r15, _ = m.chat_query("读文件：场域编程/记忆账.jsonl", None, "窗T")
         判(r15.get("答源") == "工具" and bool(行们) and json.loads(行们[0]) is not None,
            "DI15 读记忆账是允许的（只读无害）", {"答源": r15.get("答源")})
