@@ -650,18 +650,33 @@ def chat_query(text, 临时材料=None, 窗口=None):
         工具文 = ""
         if 工具令:
             动作.append({"说": "%s：%s" % (工具令[2], 工具令[1][:60]), "做": 工具令[0]})
+            # 判据 CZ：死锁/契约/命名是底层闸——工具碰到锁断言就不动手，高维权也覆盖不了。
+            撞锁 = ""
             try:
-                import 外接器 as _外接
-                结, 因 = _外接.调用(工具令[0], 工具令[1], {"开": True, "目录": DATA})
-                if 结:
-                    工具文 = str(结.get("文") or "")
-                    for s in _切句(工具文):
-                        try:
-                            账.入流(s, 源=工具令[0], 权=1.0, 题="工具:" + 工具令[0])
-                        except Exception:
-                            continue
-            except Exception as e:
-                工具文 = "工具没跑成：%s" % e
+                目标 = str(工具令[1]).split("|||")[0].strip()   # 只看操作对象，不看内容
+                for a in (账.锁断言() if 账 else []):
+                    if 目标 and (目标 in str(a.get("文") or "") or
+                               目标 in str(a.get("题") or "")):
+                        撞锁 = str(a.get("文") or a.get("题") or "")
+                        break
+            except Exception:
+                撞锁 = ""
+            if 撞锁:
+                工具文 = "这道题被锁着，不动：%s" % 撞锁
+                动作.append({"说": "碰到锁断言，停手", "做": "锁闸"})
+            else:
+                try:
+                    import 外接器 as _外接
+                    结, 因 = _外接.调用(工具令[0], 工具令[1], {"开": True, "目录": DATA})
+                    if 结:
+                        工具文 = str(结.get("文") or "")
+                        for s in _切句(工具文):
+                            try:
+                                账.入流(s, 源=工具令[0], 权=1.0, 题="工具:" + 工具令[0])
+                            except Exception:
+                                continue
+                except Exception as e:
+                    工具文 = "工具没跑成：%s" % e
         网页命中 = []
         if 临时材料:
             网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)

@@ -75,6 +75,18 @@ def main():
         dos9 = [x.get("做") for x in (r9.get("动作") or [])]
         判("改代码" in dos9 and "维比排序" not in dos9,
            "DI10 工具命令不跑检索、动作只写工具", {"动作": dos9})
+
+        # DI11/DI12 锁闸：账里有锁断言时，工具不许动那个对象（判据 CZ）
+        账.入流("契约：产出/a.txt 不许改", 源="契约", 权=1.0, 题="契约:产出/a.txt")
+        前文 = open(路径, encoding="utf-8").read()
+        r11, _ = m.chat_query("改代码：产出/a.txt|||夕阳|||朝霞", None, "窗T")
+        判("被锁着" in str(r11.get("答") or "")
+           and open(路径, encoding="utf-8").read() == 前文,
+           "DI11 锁闸：契约锁住的对象，工具不动",
+           {"答": str(r11.get("答"))[:24], "动作": [x.get("做") for x in r11.get("动作") or []]})
+        r12, _ = m.chat_query("写文件：产出/c.txt|||没锁的能写", None, "窗T")
+        判(os.path.isfile(os.path.join(TD, "产出", "c.txt")),
+           "DI12 非锁对象照常动手", {"答": str(r12.get("答"))[:24]})
     finally:
         shutil.rmtree(TD, ignore_errors=True)
     print("\n合计 通过 %d / 未过 %d" % (通过, 未过))

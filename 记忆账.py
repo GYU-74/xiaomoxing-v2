@@ -499,6 +499,30 @@ class 记忆账:
         出.sort(key=lambda x: -x["权"])
         return 出
 
+    # ---------- 锁断言（判据 CZ：死锁/契约/命名是底层闸） ----------
+    def 锁断言(self):
+        """只读：账里所有活着的锁断言（源∈锁源 或 题以锁题前缀开头）。
+
+        工具动手之前先问一句"这件事有没有被我锁住"——
+        有就不动，高维权也覆盖不了。
+        """
+        出 = []
+        with self._锁:
+            for a in list(self.宿主.缓):
+                if str(getattr(a, "态", "活") or "活") != "活":
+                    continue
+                源 = str(getattr(a, "源", "") or "")
+                题 = str(getattr(a, "题", "") or "")
+                if not _是锁(源, 题):
+                    continue
+                文 = str(getattr(a, "文", "") or "")
+                if not 文.strip():
+                    continue
+                出.append({"文": 文, "题": 题, "源": 源,
+                          "权": float(getattr(a, "权", 0) or 0)})
+        出.sort(key=lambda x: -x["权"])
+        return 出
+
     # ---------- 关联视图（联想记忆） ----------
     def 联想(self, 文, top=3):
         """共享分子对条数 → 共享分子数 → 最强对权 → 拍号 逐维占优，不合成总分。"""
