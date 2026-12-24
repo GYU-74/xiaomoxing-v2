@@ -474,6 +474,31 @@ class 记忆账:
     def 读W批量(self, 文表):
         return [self.读W(t) for t in (文表 or [])]
 
+    # ---------- 按题取现行断言（判据 DF：记忆接管） ----------
+    def 按题取活(self, 题):
+        """只读：同题的活断言，按权降序（并列不合成总分）。
+
+        判据 DF 用它判断「这件事我已经有过判断了没有」——
+        有就直接用，不必再去静态库检索一遍。被覆盖的断言自然消失，新判断自动接手。
+        """
+        题 = str(题 or "")
+        出 = []
+        with self._锁:
+            for a in list(self.宿主.缓):
+                if str(getattr(a, "态", "活") or "活") != "活":
+                    continue
+                if str(getattr(a, "题", "")) != 题:
+                    continue
+                文 = str(getattr(a, "文", "") or "")
+                if not 文.strip():
+                    continue
+                出.append({"文": 文, "源": str(getattr(a, "源", "") or ""),
+                          "权": float(getattr(a, "权", 0) or 0),
+                          "维": dict(_规维(getattr(a, "维", None))),
+                          "拍": int(getattr(a, "生", 0) or 0)})
+        出.sort(key=lambda x: -x["权"])
+        return 出
+
     # ---------- 关联视图（联想记忆） ----------
     def 联想(self, 文, top=3):
         """共享分子对条数 → 共享分子数 → 最强对权 → 拍号 逐维占优，不合成总分。"""
