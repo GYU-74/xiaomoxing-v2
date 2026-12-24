@@ -264,7 +264,7 @@ def _图维(块, 料d, 位):
             else:
                 字 = 码 = 构txt = 0.0
             c = {"tiles": tiles, "字": round(字, 3), "码": round(码, 3),
-                 "构txt": round(构txt, 3)}
+                 "构txt": round(构txt, 3), "txt": txt}
             _实维缓存[key] = c
         except Exception:
             _实维缓存[key] = None
@@ -365,6 +365,20 @@ def 多维分解(块, 模="", 料=None, 位=0):
             return v
         return _字节维(块, 模)
     return _字节维(块, 模)
+
+
+def 图文字(料d):
+    """只读图引擎已缓存的 OCR 文字；不新建打分、不二次调用引擎。
+
+    没跑过场外分解、没装 OCR 或解码失败时返回空串。
+    """
+    if not isinstance(料d, dict):
+        return ""
+    raw = 料d.get("data")
+    if not raw:
+        return ""
+    c = _实维缓存.get(("图", 料d.get("sha16") or sha16(raw), len(raw)))
+    return str(c.get("txt") or "") if isinstance(c, dict) else ""
 
 
 def 维强(维):

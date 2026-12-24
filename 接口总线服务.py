@@ -358,6 +358,24 @@ def chat_query(text, 临时材料=None):
             except Exception as e:
                 账 = None
                 问W = {"错误": "%s: %s" % (type(e).__name__, e)}
+        # 判据 CO4：图材料以「源=真人」进同一份账（带五维）；重复=调用不涨权（沿用 CM 签名）
+        图入流 = []
+        if 临时材料:
+            try:
+                图账 = _记账()
+                for item in 临时材料:
+                    if not isinstance(item, dict):
+                        continue
+                    维图 = item.get("维")
+                    文 = str(item.get("content") or "").strip()
+                    if not isinstance(维图, dict) or not 维图 or not 文:
+                        continue
+                    r = 图账.入流(文[:2000], 源="真人", 权=1.0, 维=维图)
+                    图入流.append({"文件": str(item.get("title") or "")[:160],
+                                   "维": dict(维图), "拍": r.get("拍"),
+                                   "调用": bool(r.get("调用"))})
+            except Exception:
+                图入流 = []
         命中 = [dict(h, 向量=(_余弦(text, h.get("句", "")) if text.strip() else 0.0),
                      账=(账.读W(h.get("句", "")) if 账 else {}))
                 for h in 命中]
@@ -391,6 +409,7 @@ def chat_query(text, 临时材料=None):
                 "网页命中": 网页命中,
                 "知识命中": 命中,
                 "临时材料数": len(临时材料),
+                "图入流": 图入流,
                 "片段并列出证": 片段,
                 "片段出证说明": 片段说明,
                 "并列权维": {"记忆权": list(记忆权维序), "工作权": list(工作权维序)},

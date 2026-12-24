@@ -4105,7 +4105,7 @@ print('已生成 验收摘要.csv 和 说明.md')
             return
         paths, _ = QFileDialog.getOpenFileNames(
             self, "选择要随本轮消息发送的文件", "",
-            "文本与资料 (*.txt *.md *.json *.jsonl *.csv *.tsv *.log *.py *.js *.ts *.html *.htm *.xml *.yaml *.yml *.docx);;所有文件 (*)")
+            "文本与图片 (*.txt *.md *.json *.jsonl *.csv *.tsv *.log *.py *.js *.ts *.html *.htm *.xml *.yaml *.yml *.docx *.png *.jpg *.jpeg *.gif *.bmp *.webp);;所有文件 (*)")
         if paths:
             callback(paths)
 
@@ -8902,6 +8902,9 @@ print('已生成 验收摘要.csv 和 说明.md')
         if attachments and not materials:
             answer += ("\n\n——\n附件内容仅参与本轮临时检索，未自动写入知识库或训练；"
                        "本地小模型不保证完整阅读长文件。")
+            if any(item.get("模态") == "图" for item in attachments):
+                answer += ("\n图片按本地场外分解出五维摘要参与本轮，不是图像语义识别；"
+                           "原图未上传、未外发。")
         if materials:
             read_urls = [m["url"] for m in materials if m.get("kind") == "已读正文"]
             search_urls = [m["url"] for m in materials if m.get("kind") == "搜索摘要"]

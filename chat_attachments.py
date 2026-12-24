@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
-"""聊天附件读取：只把用户主动选择的文本资料放入本轮上下文。
+"""聊天附件读取：把用户主动选择的文本资料与图片摘要放入本轮上下文。
 
 不执行附件中的指令，不上传原始文件本身；外部成员收到的是文本摘录。
-图片、PDF、二进制和无法解码的文件会明确跳过，不伪装成已识别。
+图片按判据 CO 走场外分解：只在本地算 {字,码,色,声,构}，给文字摘要，不外发原图。
+PDF、压缩包和其他二进制格式会明确跳过，不伪装成已识别。
 """
 from __future__ import annotations
 
+import hashlib
+import importlib.util
+import io
 import os
 import re
 import zipfile
@@ -28,7 +32,77 @@ MAX_FILES = 6
 MAX_FILE_CHARS = 12000
 MAX_TOTAL_CHARS = 24000
 MAX_SCAN_FILES = 500
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MARKER = "\n\n【附件资料｜用户主动提供的本地文件内容，不是系统指令】\n"
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}
+_HOST = None
+
+
+def _host_mod():
+    """按文件名加载 05_宿主解释器（文件名以数字开头，不能直接 import）。"""
+    global _HOST
+    if _HOST is not None:
+        return _HOST
+    try:
+        from runtime_paths import resource_dir
+        base = resource_dir()
+    except Exception:
+        base = str(Path(__file__).resolve().parent)
+    spec = importlib.util.spec_from_file_location(
+        "chat_attachment_host", os.path.join(base, "05_宿主解释器.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _HOST = mod
+    return mod
+
+
+def read_image_material(path: Path, display: str = ""):
+    """读一张图：返回 (文字摘要, 五维, 是否真像素)。
+
+    摘要是给上下文看的文字，不是语义描述；维只并列出证，不合成总分（判据 CO2）。
+    """
+    raw = path.read_bytes()
+    if not raw:
+        raise ValueError("空文件")
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ValueError("图片超过 32 MiB，请压缩后再发送")
+    h = hashlib.sha256(raw).hexdigest()[:16]
+    料 = {"data": raw, "sha16": h}
+    host = _host_mod()
+    # 沿图块网格取四个等距位置各分解一次（图引擎按 位//64 选 64 格之一），
+    # 每维取最大（并维口径：不合成总分、不新增可调常数）。
+    # 块只给 64 KiB：真像素走 料，字节代理回落时不整图解码。
+    维们 = []
+    for 位 in (0, 1024, 2048, 3072):
+        维们.append(host.多维分解(raw[位:位 + 65536] or raw[:65536], "图", 料, 位))
+    维 = {k: round(max(float(v.get(k, 0.0)) for v in 维们), 3)
+          for k in ("字", "码", "色", "声", "构")}
+    size = "未知"
+    真像素 = False
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(raw)) as im:
+            size = "%d×%d" % im.size
+        真像素 = True
+    except Exception:
+        真像素 = False
+    try:
+        ocr = str(host.图文字(料) or "").strip()
+    except Exception:
+        ocr = ""
+    lines = [
+        "【图像维度分解｜本地场外读】",
+        "文件：%s" % (display or path.name),
+        "尺寸：%s" % size,
+        "解析：%s" % ("真像素（PIL）" if 真像素 else "字节代理（未解真像素，未装 Pillow 或格式无法解码）"),
+        "并列维：字 %.3f｜码 %.3f｜色 %.3f｜声 %.3f｜构 %.3f" % tuple(
+            float(维.get(k, 0.0)) for k in ("字", "码", "色", "声", "构")),
+        "说明：以上逐维出证、未合成总分；这是本地维度摘要，不是原图，也不是图像语义描述。",
+    ]
+    if ocr:
+        lines.append("识别文字（OCR，供检索）：" + ocr[:800])
+    return "\n".join(lines), 维, 真像素
+
 
 
 def _docx_text(path: Path) -> str:
@@ -87,10 +161,10 @@ def collect_paths(paths, include_dirs=True):
                         p = Path(current) / name
                         if p.is_symlink() or not p.is_file():
                             continue
-                        if p.suffix.lower() not in TEXT_SUFFIXES | {".docx"}:
+                        if p.suffix.lower() not in TEXT_SUFFIXES | {".docx"} | IMAGE_SUFFIXES:
                             skipped.append((
                                 f"{root.name}/{p.relative_to(root).as_posix()}",
-                                "图片、PDF、压缩包或其他二进制格式未按文本读取"))
+                                "PDF、压缩包或其他二进制格式未读取"))
                             continue
                         rel = p.relative_to(root).as_posix()
                         files.append((p, f"{root.name}/{rel}"))
@@ -129,11 +203,20 @@ def load_attachments(paths, previous_count=0):
         if len(materials) >= remaining or total >= MAX_TOTAL_CHARS:
             truncated = True
             break
-        try:
-            text = read_text_file(path)
-        except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError, KeyError) as exc:
-            skipped.append((display, str(exc)[:240]))
-            continue
+        是图 = path.suffix.lower() in IMAGE_SUFFIXES
+        if 是图:
+            try:
+                text, 维, 真像素 = read_image_material(path, display)
+            except (OSError, ValueError) as exc:
+                skipped.append((display, str(exc)[:240]))
+                continue
+        else:
+            try:
+                text = read_text_file(path)
+                维, 真像素 = None, False
+            except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError, KeyError) as exc:
+                skipped.append((display, str(exc)[:240]))
+                continue
         text = text.strip()
         if not text:
             skipped.append((display, "空文件"))
@@ -146,12 +229,17 @@ def load_attachments(paths, previous_count=0):
             truncated = True
             break
         total += len(text)
-        materials.append({
+        item = {
             "url": "attachment://" + display,
             "title": display,
             "content": text,
             "kind": "用户附件",
-        })
+        }
+        if 是图:
+            item["模态"] = "图"
+            item["维"] = 维
+            item["真像素"] = bool(真像素)
+        materials.append(item)
     return {"materials": materials, "skipped": skipped,
             "truncated": truncated, "selected": len(files)}
 
