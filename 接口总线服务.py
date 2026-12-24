@@ -502,6 +502,24 @@ def _排名键(h):
     return tuple(键)
 
 
+def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
+    """判据 CY：单聊新要求立即进同一份记忆账（事件流），不等工具/旧轮跑完。"""
+    text = str(text or "").strip()
+    if not text:
+        return {"错误": "入流文本不能为空"}, 400
+    try:
+        账 = _记账()
+        旧 = 账.读W(text)
+        维k = 维 if isinstance(维, dict) and 维 else (旧.get("维表") or None)
+        行 = 账.入流(text, 源=str(源 or "真人"), 权=float(权), 维=维k, 题=题)
+        w = 账.读W(text)
+        w["本次入流"] = {"拍": 行.get("拍"), "权": 行.get("权"), "时": 行.get("时")}
+        return {"入流": 行, "账": w, "拍": 行.get("拍"),
+                "调用": bool(行.get("调用"))}, 200
+    except Exception as e:
+        return {"错误": "%s: %s" % (type(e).__name__, e)}, 500
+
+
 def chat_query(text, 临时材料=None):
     """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
     text = str(text or "")
@@ -1777,6 +1795,14 @@ class H(BaseHTTPRequestHandler):
 
             if p == "/重载":
                 return self._send(reload_manifest())
+
+            if p == "/入流":
+                query = (body.get("文本") or body.get("问") or body.get("text")
+                         or body.get("query") or "")
+                res, code = chat_ingest(
+                    query, 源=body.get("源") or "真人", 权=body.get("权", 1.0),
+                    维=body.get("维"), 题=body.get("题"))
+                return self._send(res, code)
 
             if p == "/对话":
                 query = (body.get("文本") or body.get("问") or body.get("text")

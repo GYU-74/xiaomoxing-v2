@@ -273,3 +273,7 @@ class Bus:
             # 仅本轮临时检索，不自动写库/训练；每项应含 url/title/content。
             payload["网页材料"] = list(web_materials)[:6]
         return self._request("/对话", payload=payload)
+
+    def ingest(self, text, source="真人", weight=1.0):
+        # 判据 CY：单聊新要求立即进同一份记忆账（事件流），不等旧工具/旧轮。
+        return self._request("/入流", payload={"文本": text, "源": source, "权": weight})

@@ -249,6 +249,10 @@ class Job(QRunnable):
             self.signals.finished.emit()
 
 
+class _ChatCancelled(RuntimeError):
+    """判据 CY：新消息到来后旧工作线程在检查点退出，结果不再覆盖当前轮。"""
+
+
 class GroupStreamSignals(QObject):
     delta = Signal(int, str)
     tool = Signal(int, object)
@@ -745,6 +749,8 @@ class MainWindow(QMainWindow):
         self._chat_items = []
         self._chat_expanded = set()
         self._chat_dialog_history = []
+        self._chat_epoch = 0
+        self._chat_inflight = 0
         self._drag_overlay = None
         self._drop_paths_key = None
         self._drag_timer = QTimer(self)
@@ -4498,22 +4504,30 @@ print('已生成 验收摘要.csv 和 说明.md')
             lines.append("[工具说明] " + str(note))
         return "\n".join(lines)
 
-    def _local_web_materials(self, parsed, fallback_text):
+    def _local_web_materials(self, parsed, fallback_text, cancelled=None):
         """单聊的本轮联网工具（复用群聊 web_tools 与显式指令解析）。
 
         工具结果交 /对话；文本按句进同一份记忆账（W 只是当前权态），不写分子链知识库、不触发训练；返回 (materials, events, notices)。
+        cancelled() 为真时旧工作线程在检查点退出（判据 CY）。
         """
         import web_tools
+
+        def _chk():
+            if cancelled and cancelled():
+                raise _ChatCancelled()
+
         action = parsed.get("action")
         query = str(parsed.get("query") or fallback_text or "").strip()
         searches = [query] if action in ("web_search", "web_research") else []
         urls = [parsed.get("url")] if action == "web_fetch" else []
         materials, events, notices, search_items = [], [], [], []
         for q in searches:
+            _chk()
             event = {"name": "web_search", "argument": q[:600], "ok": False,
                      "summary": "准备搜索", "scheduler": parsed.get("reason") or "用户指定"}
             try:
                 result = web_tools.execute_tool("web_search", {"query": q, "count": 5})
+                _chk()
                 items = result.get("results") or []
                 event.update(ok=True, summary="%s %d 条结果" % (
                     result.get("source") or "网页", len(items)))
@@ -4522,6 +4536,7 @@ print('已生成 验收摘要.csv 和 说明.md')
                      "url": str(item.get("url") or "")[:1000]}
                     for item in items[:5] if item.get("url")]
                 for item in items[:5]:
+                    _chk()
                     if not item.get("url"):
                         continue
                     search_items.append({
@@ -4531,6 +4546,8 @@ print('已生成 验收摘要.csv 和 说明.md')
                         "kind": "搜索摘要"})
                 if action == "web_research":
                     urls.extend(item["url"] for item in items[:2] if item.get("url"))
+            except _ChatCancelled:
+                raise
             except Exception as exc:
                 event.update(ok=False, summary=str(exc)[:500])
                 notices.append("搜索工具失败：%s；未使用搜索结果。" % str(exc)[:500])
@@ -4539,6 +4556,7 @@ print('已生成 验收摘要.csv 和 说明.md')
             materials.extend(search_items)
         seen = set()
         for url in urls:
+            _chk()
             if not url or url in seen:
                 continue
             seen.add(url)
@@ -4546,6 +4564,7 @@ print('已生成 验收摘要.csv 和 说明.md')
                      "summary": "准备读取", "scheduler": parsed.get("reason") or "用户指定"}
             try:
                 result = web_tools.execute_tool("web_fetch", {"url": url})
+                _chk()
                 event.update(ok=True, summary=(
                     result.get("title") or result.get("url") or "")[:300])
                 event["sources"] = [{"title": event["summary"] or url,
@@ -4554,6 +4573,8 @@ print('已生成 验收摘要.csv 和 说明.md')
                                   "title": result.get("title") or "",
                                   "content": result.get("content") or "",
                                   "kind": "已读正文"})
+            except _ChatCancelled:
+                raise
             except Exception as exc:
                 event.update(ok=False, summary=str(exc)[:500])
                 notices.append("网页读取失败：%s；%s" % (url, str(exc)[:300]))
@@ -4574,21 +4595,46 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.chat_input.clear()
         self.clear_chat_attachments()
         shown = display + (("\n[" + summary + "]") if summary else "")
+        self._chat_epoch += 1
+        epoch = self._chat_epoch
+        if self._chat_inflight:
+            self._chat_append_html(self._group_html(
+                "实时打断", "已打断上一轮，新要求已接入当前工作。", "system"))
+            self._archive_live_message({
+                "id": uuid.uuid4().hex, "role": "system", "name": "实时打断",
+                "content": "已打断上一轮，新要求已接入当前工作。", "ts": time.time()}, "chat")
+        self._chat_inflight += 1
         self._chat_append_html(self._group_html("我", shown, "user"))
         self._archive_live_message({
             "id": uuid.uuid4().hex, "role": "user", "name": "我",
             "content": shown, "ts": time.time()}, "chat")
-        self.chat_send_btn.setEnabled(False)
         # 附件正文通过“网页材料”作为本轮临时检索数据单独传递；
         # “文本”只保留用户问题，避免整篇文件污染检索 query 和消息显示。
         prompt = display
         use_tools = bool(self.chat_web_action.isChecked())
         member = self._chat_selected_member()      # None=本机小模型；否则选中的外部 API 成员
+        history_before = list(self._chat_dialog_history)
+        self._chat_dialog_history.append({"role": "user", "name": "我", "content": prompt})
+        self._chat_dialog_history = self._chat_dialog_history[-40:]
+
+        def stale():
+            return epoch != self._chat_epoch
 
         def work(_progress):
+            if stale():
+                return {"cancelled": True, "epoch": epoch}
+            # 判据 CY：新要求先以真人事件入同一份记忆账，不等旧工具/旧模型跑完。
+            ingest = getattr(self.bus, "ingest", None)
+            if callable(ingest):
+                try:
+                    ingest(prompt)
+                except Exception:
+                    pass
+            if stale():
+                return {"cancelled": True, "epoch": epoch}
             if member is not None:
                 # 外部模型：沿用群聊同一套接口调用；勾了联网则允许模型自主 tool_calls。
-                history = list(self._chat_dialog_history)
+                history = list(history_before)
                 attachment_prompt = chat_attachments.format_for_prompt(materials)
                 messages = build_context(
                     member, history, prompt, attachment=attachment_prompt)
@@ -4612,6 +4658,8 @@ print('已生成 验收摘要.csv 和 说明.md')
                             raise
                 else:
                     answer = str(generate_external(member, messages) or "")
+                if stale():
+                    return {"cancelled": True, "epoch": epoch, "events": tool_events}
                 if not answer.strip():
                     raise GroupError("外部模型返回空回答")
                 return {"data": {"答": answer, "命": []}, "events": tool_events,
@@ -4625,15 +4673,29 @@ print('已生成 验收摘要.csv 和 说明.md')
             parsed = infer_local_tool_request(prompt, enabled=use_tools)
             tool_materials, tool_events, tool_notices = [], [], []
             if parsed:
-                tool_materials, tool_events, tool_notices = self._local_web_materials(parsed, prompt)
+                try:
+                    tool_materials, tool_events, tool_notices = self._local_web_materials(
+                        parsed, prompt, cancelled=stale)
+                except _ChatCancelled:
+                    return {"cancelled": True, "epoch": epoch, "events": tool_events}
+            if stale():
+                return {"cancelled": True, "epoch": epoch, "events": tool_events}
             selected = chat_attachments.select_temporary_materials(
                 materials, tool_materials, limit=6)
+            if stale():
+                return {"cancelled": True, "epoch": epoch, "events": tool_events}
             data = self.bus.chat(prompt, web_materials=selected)
+            if stale():
+                return {"cancelled": True, "epoch": epoch, "events": tool_events}
             return {"data": data, "events": tool_events, "notices": tool_notices,
                     "parsed": parsed, "materials": selected, "external": False,
                     "speaker": "小模型"}
 
         def ok(result):
+            if isinstance(result, dict) and result.get("cancelled"):
+                return
+            if stale():
+                return
             data = result.get("data") if isinstance(result, dict) else result
             tool_events = result.get("events") if isinstance(result, dict) else None
             tool_notices = result.get("notices") if isinstance(result, dict) else None
@@ -4644,7 +4706,6 @@ print('已生成 验收摘要.csv 和 说明.md')
             self._archive_live_message({
                 "id": uuid.uuid4().hex, "role": "assistant", "name": speaker,
                 "content": answer, "ts": time.time()}, "chat")
-            self._chat_dialog_history.append({"role": "user", "name": "我", "content": prompt})
             self._chat_dialog_history.append({"role": "assistant", "name": speaker,
                                               "content": answer})
             self._chat_dialog_history = self._chat_dialog_history[-40:]
@@ -4697,13 +4758,17 @@ print('已生成 验收摘要.csv 和 说明.md')
             bar.setValue(bar.maximum())
 
         def err(msg):
+            if stale():
+                return
             self._chat_append_html(self._group_html("请求失败", msg, "system"))
             self._archive_live_message({
                 "id": uuid.uuid4().hex, "role": "system", "name": "请求失败",
                 "content": msg, "ts": time.time()}, "chat")
 
-        self.run_job(work, ok, err,
-                     on_finished=lambda: self.chat_send_btn.setEnabled(True))
+        def done():
+            self._chat_inflight = max(0, self._chat_inflight - 1)
+
+        self.run_job(work, ok, err, on_finished=done)
 
     # ---------- 训练 ----------
     def _build_train(self):
