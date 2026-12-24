@@ -4140,7 +4140,7 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.chat_web_action.setToolTip(
             "勾选后：本机模型可用 /web_search 关键词、/web_fetch 网址、/web_research 关键词，"
             "或在句子里明确说“搜索/查一下最新…”；外部模型可自主调用 tools（不支持时自动降级）。"
-            "网页只作本轮临时材料，不自动入库或训练。")
+            "网页正文按句进同一份记忆账（事件流，源=实时），W 只是当前权态；下次可直接联想。")
         self.chat_web_action.toggled.connect(self._sync_chat_tool_btn)
         self.chat_tool_menu.addAction(self.chat_web_action)
         self.chat_field_action = QAction("场域编程 · 组合并验证…", self)
@@ -4500,7 +4500,7 @@ print('已生成 验收摘要.csv 和 说明.md')
     def _local_web_materials(self, parsed, fallback_text):
         """单聊的本轮联网工具（复用群聊 web_tools 与显式指令解析）。
 
-        只产本轮临时材料，不写知识库、不训练；返回 (materials, events, notices)。
+        工具结果交 /对话；文本按句进同一份记忆账（W 只是当前权态），不写分子链知识库、不触发训练；返回 (materials, events, notices)。
         """
         import web_tools
         action = parsed.get("action")
@@ -4658,6 +4658,12 @@ print('已生成 验收摘要.csv 和 说明.md')
                 self._archive_live_message({
                     "id": uuid.uuid4().hex, "role": "system", "name": "工具调用",
                     "content": tool_text, "ts": time.time()}, "chat")
+            tool_in = data.get("工具入流") if isinstance(data, dict) else None
+            if tool_in:
+                rows = ["%s：新入流 %s 句，重复调用 %s 句" % (
+                    x.get("文件", "网页"), x.get("新入流", 0), x.get("调用", 0))
+                    for x in tool_in if isinstance(x, dict)]
+                evidence.append(("记忆入账", "\n".join(rows)))
             hits = data.get("命", []) if isinstance(data, dict) else []
             if hits:
                 sources = []

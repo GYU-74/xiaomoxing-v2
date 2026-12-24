@@ -503,7 +503,7 @@ def _排名键(h):
 
 
 def chat_query(text, 临时材料=None):
-    """整包返回：查分子链库 → 给前 3 句；网页材料只参与本轮临时检索。"""
+    """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
     text = str(text or "")
     临时材料 = 临时材料 if isinstance(临时材料, list) else []
     if not text.strip() and not 临时材料:
@@ -526,6 +526,7 @@ def chat_query(text, 临时材料=None):
         账 = None
         问W = {}
         联想 = []
+        回忆 = []
         账状态 = {}
         if text.strip():
             try:
@@ -541,6 +542,12 @@ def chat_query(text, 临时材料=None):
             except Exception as e:
                 账 = None
                 问W = {"错误": "%s: %s" % (type(e).__name__, e)}
+            回忆 = [{"句": x.get("文", ""), "文": x.get("文", ""),
+                     "层": "记忆账", "文件": "记忆账", "权": x.get("最强对权", 0),
+                     "源": x.get("源", ""), "拍": x.get("拍"),
+                     "共享对": x.get("共享对", 0), "共享分子": x.get("共享分子", 0),
+                     "最强对权": x.get("最强对权", 0)}
+                    for x in 联想 if x.get("文")]
         # 判据 CO4：图材料以「源=真人」进同一份账（带五维）；重复=调用不涨权（沿用 CM 签名）
         图入流 = []
         if 临时材料:
@@ -559,6 +566,34 @@ def chat_query(text, 临时材料=None):
                                    "调用": bool(r.get("调用"))})
             except Exception:
                 图入流 = []
+        # 判据 CW：工具文本材料按句进同一份记忆账（事件流，源=实时），W 只是当前权态
+        工具入流 = []
+        if 临时材料:
+            try:
+                工账 = _记账()
+                for item in 临时材料:
+                    if not isinstance(item, dict):
+                        continue
+                    if isinstance(item.get("维"), dict) and item.get("维"):
+                        continue                          # 图片材料已走 图入流
+                    title = str(item.get("title") or item.get("url") or "网页")
+                    文 = str(item.get("content") or "")
+                    if not 文.strip():
+                        continue
+                    新 = 调 = 0
+                    for s in _切句(文):
+                        try:
+                            r = 工账.入流(s, 源="实时", 权=1.0, 题="实时:" + title)
+                            if r.get("调用"):
+                                调 += 1
+                            else:
+                                新 += 1
+                        except Exception:
+                            continue
+                    if 新 or 调:
+                        工具入流.append({"文件": title[:160], "新入流": 新, "调用": 调})
+            except Exception:
+                工具入流 = []
         命中 = [dict(h, 向量=(_余弦(text, h.get("句", "")) if text.strip() else 0.0),
                      语义=(_语义(text, h.get("句", "")) if text.strip() else None),
                      账=(账.读W(h.get("句", "")) if 账 else {}))
@@ -574,6 +609,12 @@ def chat_query(text, 临时材料=None):
             h["并列权"] = 并列权_语料(text, h.get("句", ""))
         if 网页命中:
             答 = "\n".join("【本轮网页材料】" + h["句"] for h in 网页命中)
+            if 回忆:
+                答 += "\n【记忆账】" + "；".join(x["句"] for x in 回忆)
+            if 命中:
+                答 += "\n【已入库线索】" + "；".join(h["句"] for h in 命中)
+        elif 回忆:
+            答 = "【记忆账】" + "；".join(x["句"] for x in 回忆)
             if 命中:
                 答 += "\n【已入库线索】" + "；".join(h["句"] for h in 命中)
         elif 命中:
@@ -597,6 +638,8 @@ def chat_query(text, 临时材料=None):
                 "知识命中": 命中,
                 "临时材料数": len(临时材料),
                 "图入流": 图入流,
+                "工具入流": 工具入流,
+                "记忆命中": 回忆,
                 "片段并列出证": 片段,
                 "片段出证说明": 片段说明,
                 "并列权维": {"记忆权": list(记忆权维序), "工作权": list(工作权维序)},
