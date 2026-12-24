@@ -840,12 +840,12 @@ class MainWindow(QMainWindow):
         self._build_group_chat()
         self._build_browser()
         self._build_model_training()
-        # 只向末尾加页：保留旧页面 0–12、实战台 13、开发者工作台 14，场域编程 15。
+        # 只向末尾加页：保留旧页面 0–13、开发者工作台 14。
+        # 场域编程不单独成页：它是对话工作区里的一个作用（工具 → 场域编程 · 组合并验证）。
         self._build_archive()
         self._build_eva_handbook()
         self._build_workbench()
         self._build_developer_workbench()
-        self._build_field_code()
         self._restore_workspace_layout()
         self._migrate_initial_archive()
         QApplication.instance().installEventFilter(self)
@@ -896,7 +896,6 @@ class MainWindow(QMainWindow):
         4: "产物与档案", 5: "知识库", 6: "设置", 7: "接口测量",
         8: "群聊空间", 9: "浏览器", 10: "模型训练", 11: "记忆归档",
         12: "EVA 手册 / 炉前检查", 13: "实战工作台", 14: "开发者工作台",
-        15: "场域编程 · 工作记忆与睡窗",
     }
 
     def _build_sidebar(self):
@@ -1387,8 +1386,6 @@ class MainWindow(QMainWindow):
             self.refresh_training()
         elif index == 14 and hasattr(self, "_refresh_developer_page"):
             self._refresh_developer_page()
-        elif index == 15:
-            self.refresh_field_code()
 
     # ---------- 底部执行产出 + 开发者观测 ----------
     def _build_output_panel(self):

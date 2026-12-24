@@ -130,6 +130,14 @@ def main():
     bus_src = open(os.path.join(BASE, "bus.py"), encoding="utf-8").read()
     判("def ingest(self, text" in bus_src and '"/入流"' in bus_src,
        "CY4 总线客户端 Bus.ingest 已接 /入流")
+    # 场域不单独成页：它是对话工作区里的一个作用（工作区=当前界面，不另立页面）
+    判("self._build_field_code()" not in src
+       and "15: \"场域编程" not in src
+       and "elif index == 15" not in src
+       and "open_chat_field_dialog" in src
+       and "chat_field_action" in src,
+       "CY5 场域不再是独立页，只作对话工具入口",
+       {"建页": "self._build_field_code()" in src})
 
     print("\n合计 通过 %d / 未过 %d" % (通过, 未过))
     shutil.rmtree(TD, ignore_errors=True)
