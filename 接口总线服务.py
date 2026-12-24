@@ -593,6 +593,36 @@ def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
         return {"错误": "%s: %s" % (type(e).__name__, e)}, 500
 
 
+# ======== 记忆的边界：只许生长，不许被工具改写 ========
+# 账是根：它只能通过 入流 追加，不能被写文件/改代码/执行命令覆盖或删除。
+# 这不是新阈值，是"根"的定义——读可以，写/改/删不行。
+记忆目录 = os.path.join(DATA, "场域编程")
+
+
+def _动到记忆(名, 请求):
+    """写/改/删类工具若落在记忆目录里就拒；读/列目录不拒。返回原因或空串。"""
+    原 = str(请求 or "")
+    if 名 in ("读文件", "列目录"):
+        return ""
+    if 名 == "执行命令":
+        for k in ("记忆账", "场域编程"):
+            if k in 原:
+                return "命令里出现记忆路径"
+        return ""
+    段 = 原.split("|||")[0].strip()
+    if not 段:
+        return ""
+    p = 段 if os.path.isabs(段) else os.path.join(DATA, 段)
+    try:
+        p = os.path.realpath(p)
+        根 = os.path.realpath(记忆目录)
+    except Exception:
+        return ""
+    if p == 根 or p.startswith(根 + os.sep):
+        return "目标是记忆目录 %s" % 根
+    return ""
+
+
 def chat_query(text, 临时材料=None, 窗口=None):
     """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
     text = str(text or "")
@@ -661,7 +691,11 @@ def chat_query(text, 临时材料=None, 窗口=None):
                         break
             except Exception:
                 撞锁 = ""
-            if 撞锁:
+            动记 = _动到记忆(工具令[0], 工具令[1])
+            if 动记:
+                工具文 = "记忆只能生长，不能被工具改写：%s" % 动记
+                动作.append({"说": "这一步会动到记忆，停手", "做": "记忆边界"})
+            elif 撞锁:
                 工具文 = "这道题被锁着，不动：%s" % 撞锁
                 动作.append({"说": "碰到锁断言，停手", "做": "锁闸"})
             else:

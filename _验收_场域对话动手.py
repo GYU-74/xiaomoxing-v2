@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """判据 DI：对话里能直接动手（读文件/写文件），结果入账并进动作。"""
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -87,6 +88,22 @@ def main():
         r12, _ = m.chat_query("写文件：产出/c.txt|||没锁的能写", None, "窗T")
         判(os.path.isfile(os.path.join(TD, "产出", "c.txt")),
            "DI12 非锁对象照常动手", {"答": str(r12.get("答"))[:24]})
+
+        # DI13/DI14 记忆边界：账只能生长，不能被覆盖/删除（这是根的定义，不是阈值）
+        账径 = os.path.join(TD, "场域编程", "记忆账.jsonl")
+        行前 = sum(1 for _ in open(账径, encoding="utf-8"))
+        r13, _ = m.chat_query("写文件：场域编程/记忆账.jsonl|||全删了", None, "窗T")
+        行们 = [x for x in open(账径, encoding="utf-8").read().splitlines() if x.strip()]
+        完好 = all(json.loads(x) for x in 行们)          # 每一行仍是完整事件
+        判("记忆只能生长" in str(r13.get("答") or "") and len(行们) >= 行前 and 完好,
+           "DI13 不能覆盖记忆账（只追加，事件行仍完好）",
+           {"答": str(r13.get("答"))[:24], "行前": 行前, "行后": len(行们)})
+        r14, _ = m.chat_query("执行命令：rm -rf 场域编程", None, "窗T")
+        判("记忆只能生长" in str(r14.get("答") or "") and os.path.isfile(账径),
+           "DI14 不能删记忆账（拒绝且账还在）", {"答": str(r14.get("答"))[:24]})
+        r15, _ = m.chat_query("读文件：场域编程/记忆账.jsonl", None, "窗T")
+        判(r15.get("答源") == "工具" and bool(行们) and json.loads(行们[0]) is not None,
+           "DI15 读记忆账是允许的（只读无害）", {"答源": r15.get("答源")})
     finally:
         shutil.rmtree(TD, ignore_errors=True)
     print("\n合计 通过 %d / 未过 %d" % (通过, 未过))
