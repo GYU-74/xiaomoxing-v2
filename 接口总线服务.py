@@ -229,6 +229,31 @@ def _账入流(文表, 源="榜样", 权=1.0, 维=None):
     return 账.入流批量(文表, 源=源, 权=权, 维=维)
 
 
+# ======== 统一外接器（判据 CP：一张清单 + 结果入同一份账）========
+def 外接器清单():
+    import 外接器
+    cfg = 外接器.载配置(DATA)
+    项 = 外接器.列表()
+    for x in 项:
+        c = cfg.get(x["名"])
+        if isinstance(c, dict) and "开" in c:
+            x["开"] = bool(c["开"])
+    return {"外接器": 项,
+            "说明": "默认关；开关在 外接器配置.json，前台不做操作；调用结果入记忆账"}
+
+
+def 外接器调用(名, 请求=None):
+    """按配置调一个外接器，结果进同一份 W。返回 (结果包, code)。"""
+    import 外接器
+    cfg = 外接器.载配置(DATA).get(str(名 or ""))
+    cfg = cfg if isinstance(cfg, dict) else {}
+    r, 因 = 外接器.调用入流(_记账(), 名, 请求, cfg)
+    if 因:
+        code = 404 if "未注册" in 因 else (403 if "开关" in 因 else 400)
+        return {"错误": 因}, code
+    return {"名": str(名), "事件": r["事件"], "结果": r["结果"]}, 200
+
+
 def _余弦(a, b):
     """特征哈希向量余弦（判据 CF：向量搜索作并列维，不合成总分）。"""
     try:
@@ -237,6 +262,15 @@ def _余弦(a, b):
         return round(sum(x * y for x, y in zip(va, vb)), 4)
     except Exception:
         return 0.0
+
+
+def _语义(a, b):
+    """真句向量余弦（判据 CR）。不可用时返回 None，不伪装成 0。"""
+    try:
+        import 句向量
+        return 句向量.余弦(a, b)
+    except Exception:
+        return None
 
 
 # ======== 前台并列权（判据 CE）========
@@ -377,6 +411,7 @@ def chat_query(text, 临时材料=None):
             except Exception:
                 图入流 = []
         命中 = [dict(h, 向量=(_余弦(text, h.get("句", "")) if text.strip() else 0.0),
+                     语义=(_语义(text, h.get("句", "")) if text.strip() else None),
                      账=(账.读W(h.get("句", "")) if 账 else {}))
                 for h in 命中]
         # 排序只用工作序（当轮谁主事）：分/词面/外部/激发/结果/向量。
@@ -1243,6 +1278,8 @@ class H(BaseHTTPRequestHandler):
                 实["记忆阈"] = 限.get("记忆库条数上限", 10000)
                 实["记忆状态"] = "红" if mem_n > 实["记忆阈"] else ("黄" if mem_n > 实["记忆阈"] * 0.8 else "绿")
                 return self._send({"限额": 限, "实值": 实})
+            if p == "/外接器":
+                return self._send(外接器清单())
             if p == "/路由表":
                 return self._send({
                     "读路由": [
@@ -1260,6 +1297,7 @@ class H(BaseHTTPRequestHandler):
                         "/运行列表 历史运行目录（含 可恢复 标记）",
                         "/日志?运行=X&起=0&止=200 指定运行逐拍账",
                         "/音符?运行=X 指定运行音符（无档则从真日志生成）",
+                        "/外接器 统一外接器清单（开关状态，不含密钥）",
                         "/路由表 本路由表（你正在读的）",
                     ],
                     "写路由": [
@@ -1274,6 +1312,7 @@ class H(BaseHTTPRequestHandler):
                         "POST /对话 {文本} → 分子链检索（整包）",
                         "GET  /对话/流式?文本=… → SSE 流式逐句",
                         "POST /投喂 {文件:路径|路径[], 模态?} → 加知识（敏感·令牌）",
+                        "POST /外接器 {名,请求} → 调一个外接器，结果入记忆账（敏感·令牌）",
                         "POST /工具/抓取 {网址} → 外部抓取（敏感·令牌）",
                         "POST /权限 {域,日限,可调,写} → 写权限（敏感·令牌）",
                     ],
@@ -1309,7 +1348,7 @@ class H(BaseHTTPRequestHandler):
             return self._send({"错误": "请求体超 1MB 上限"}, 413)
         try:
             # -------- 敏感路由鉴权（口岸·一卡三态·默认拒入）--------
-            if p in ("/投喂", "/工具/抓取", "/权限", "/读档", "/恢复", "/配置", "/场域编程"):
+            if p in ("/投喂", "/工具/抓取", "/权限", "/读档", "/恢复", "/配置", "/场域编程", "/外接器"):
                 ok, err = _check_token(self, body, type(self).cfg)
                 if not ok:
                     return self._send({"错误": err}, 401)
@@ -1571,6 +1610,13 @@ class H(BaseHTTPRequestHandler):
                     return self._send({"错误": "模态只能是 图/声/文"}, 400)
                 with LOCK:  # 投喂改清单+重建库，必须包锁
                     return self._send(feed_files(files, forced))
+
+            if p == "/外接器":
+                名 = str(body.get("名") or "").strip()
+                if not 名:
+                    return self._send({"错误": "没有给外接器名"}, 400)
+                res, code = 外接器调用(名, body.get("请求"))
+                return self._send(res, code)
 
             if p == "/工具/抓取":
                 url = body.get("网址") or body.get("url") or ""

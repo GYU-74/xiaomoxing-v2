@@ -90,6 +90,14 @@ def read_image_material(path: Path, display: str = ""):
         ocr = str(host.图文字(料) or "").strip()
     except Exception:
         ocr = ""
+    语义维 = {}
+    try:
+        import 权重库
+        cfg = 权重库.读配置()
+        if cfg.get("开") and cfg.get("图库径"):
+            语义维, _因 = 权重库.取图维(raw, dict(cfg, 库径=cfg["图库径"]))
+    except Exception:
+        语义维 = {}
     lines = [
         "【图像维度分解｜本地场外读】",
         "文件：%s" % (display or path.name),
@@ -99,9 +107,14 @@ def read_image_material(path: Path, display: str = ""):
             float(维.get(k, 0.0)) for k in ("字", "码", "色", "声", "构")),
         "说明：以上逐维出证、未合成总分；这是本地维度摘要，不是原图，也不是图像语义描述。",
     ]
+    if 语义维:
+        top = sorted(语义维.items(), key=lambda kv: -abs(kv[1]))[:8]
+        lines.append("外部视觉维（借权重库，只出向量当维）：" +
+                     "｜".join("%s %.3f" % (k, v) for k, v in top) +
+                     "（共 %d 维，逐维并列，不合成总分）" % len(语义维))
     if ocr:
         lines.append("识别文字（OCR，供检索）：" + ocr[:800])
-    return "\n".join(lines), 维, 真像素
+    return "\n".join(lines), dict(维, **语义维), 真像素
 
 
 

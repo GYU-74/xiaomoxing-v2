@@ -1,0 +1,183 @@
+# -*- coding: utf-8 -*-
+"""统一外接器：一张清单 + 一个门面，任何工具接入都只改这里（判据 CP）。
+
+核心一句话：**外部工具不是特殊通道，只是另一种源。**
+调用产物统一成 `{文, 维, 证据, 产物}`，再走 `记忆账.入流`，进同一份 W。
+
+纪律：
+- **一份账**：本模块不持有账，只接收调用方传进来的 `账`；结果必入流，不代答。
+- **维并列**：结果给 `{维名: 0..1}`，逐维出证，不合成总分；未知维（形/动/律）原样保留。
+- **产物只给路径**：3D/视频/MIDI/模型等大文件不塞正文，只在 `产物` 与 `证据` 里给路径。
+- **默认关**：每个外接器独立开关，默认拒；配置放 `外接器配置.json`，前台不做操作。
+- **调用≠事件**：同一外接器同一请求重复调用只加调用数，不涨权（签名带源，沿用判据 CM）。
+"""
+import json
+import os
+import sys
+
+_BASE = os.path.dirname(os.path.abspath(__file__))
+if _BASE not in sys.path:
+    sys.path.insert(0, _BASE)
+
+清单 = {}
+MAX_TEXT = 20000
+
+
+def 注册(名, 调用, 描述="", 模态="文", 维=None, 开=False, 权=1.0):
+    """挂一个外接器：调用(请求, 配置) → 文字 或 {文,维,证据,产物}。"""
+    名 = str(名 or "").strip()
+    if not 名:
+        raise ValueError("外接器必须有名字")
+    if not callable(调用):
+        raise ValueError("外接器 %s 的调用不可调用" % 名)
+    清单[名] = {"名": 名, "调用": 调用, "描述": str(描述 or "")[:400],
+              "模态": str(模态 or "文"), "维": [str(x)[:20] for x in (维 or [])],
+              "开": bool(开), "权": float(权)}
+    return 清单[名]
+
+
+def 列表(只开=False):
+    """清单视图：不含调用体、不含密钥。"""
+    return [{"名": d["名"], "描述": d["描述"], "模态": d["模态"],
+             "维": list(d["维"]), "开": bool(d["开"])}
+            for d in 清单.values() if (not 只开 or d["开"])]
+
+
+def 工具描述(只开=True):
+    """给外部 AI 的 tools 描述（OpenAI 兼容）；默认只列已开。"""
+    out = []
+    for d in 列表(只开=只开):
+        out.append({"type": "function", "function": {
+            "name": d["名"],
+            "description": (d["描述"] or d["名"])[:400],
+            "parameters": {"type": "object",
+                           "properties": {"请求": {"type": "string",
+                                                   "description": "要交给该外接器的请求或路径"}},
+                           "required": ["请求"]}}})
+    return out
+
+
+def 载配置(目录):
+    p = os.path.join(str(目录 or "."), "外接器配置.json")
+    if not os.path.isfile(p):
+        return {}
+    try:
+        data = json.load(open(p, encoding="utf-8-sig"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _规结果(原始):
+    """统一结果结构；维只在 0..1，逐维并列，不合成总分。"""
+    if isinstance(原始, str):
+        原始 = {"文": 原始}
+    if not isinstance(原始, dict):
+        raise ValueError("外接器结果必须是文字或 {文,维,证据,产物}")
+    文 = str(原始.get("文") or 原始.get("text") or "").strip()
+    if len(文) > MAX_TEXT:
+        文 = 文[:MAX_TEXT] + "\n…[外接器结果超长截断]"
+    维 = {}
+    for k, v in (原始.get("维") or {}).items():
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if f != f:  # NaN
+            continue
+        维[str(k)[:20]] = round(min(1.0, max(0.0, f)), 3)
+    证据 = [str(x)[:500] for x in (原始.get("证据") or [])][:20]
+    产物 = 原始.get("产物")
+    产物 = str(产物)[:1000] if 产物 else None
+    return {"文": 文, "维": 维, "证据": 证据, "产物": 产物}
+
+
+def 调用(名, 请求=None, 配置=None):
+    """返回 (结果dict, 原因)。开关/未注册/失败都只回原因，不抛给调用方。"""
+    d = 清单.get(str(名 or ""))
+    if d is None:
+        return None, "未注册技能: %s" % 名
+    cfg = dict(配置 or {})
+    if not bool(cfg.get("开", d["开"])):
+        return None, "开关未开"
+    try:
+        原始 = d["调用"](请求, cfg)
+    except Exception as e:
+        return None, "调用失败: %s" % e
+    try:
+        return _规结果(原始), ""
+    except Exception as e:
+        return None, "结果格式不对: %s" % e
+
+
+def 调用入流(账, 名, 请求=None, 配置=None):
+    """调用 → 结果进同一份记忆账（源=外接器名）。返回 (事件包, 原因)。"""
+    r, 因 = 调用(名, 请求, 配置)
+    if 因:
+        return None, 因
+    if not r["文"]:
+        return None, "空结果"
+    d = 清单[str(名)]
+    权 = float((配置 or {}).get("权", d["权"]))
+    行 = 账.入流(r["文"], 源=d["名"], 权=权, 维=(r["维"] or None))
+    return {"事件": 行, "结果": r}, ""
+
+
+# ---------------- 内置外接器（可换、可关） ----------------
+
+def _图像(请求, cfg):
+    """图 → 场外分解五维摘要；原图只给路径，不进正文。"""
+    import chat_attachments
+    from pathlib import Path
+    p = 请求 if isinstance(请求, str) else str((请求 or {}).get("路径") or "")
+    p = str(p or "").strip()
+    if not p:
+        raise ValueError("图像外接器需要图片路径")
+    path = Path(p).expanduser()
+    摘要, 维, 真像素 = chat_attachments.read_image_material(path, path.name)
+    return {"文": 摘要, "维": 维, "证据": [str(path)],
+            "产物": str(path) if 真像素 else None}
+
+
+def _搜索(请求, cfg):
+    """公开网页搜索 → 摘要进流；正文另走 web_fetch，不把摘要当证据。"""
+    import web_tools
+    q = 请求 if isinstance(请求, str) else str((请求 or {}).get("关键词") or "")
+    q = str(q or "").strip()
+    if not q:
+        raise ValueError("搜索外接器需要关键词")
+    r = web_tools.web_search(q, int(cfg.get("条数", 5)))
+    行 = []
+    for h in r.get("results") or []:
+        标题 = str(h.get("title") or "")[:120]
+        摘要 = str(h.get("snippet") or h.get("summary") or "")[:300]
+        网址 = str(h.get("url") or "")[:500]
+        行.append("- %s｜%s｜%s" % (标题, 摘要, 网址))
+    return {"文": ("搜索：%s（来源 %s）\n" % (q, r.get("source") or "")) + "\n".join(行),
+            "证据": [str(h.get("url")) for h in (r.get("results") or []) if h.get("url")]}
+
+
+def _deepseek(请求, cfg):
+    """外部大模型：有 key 真调，无 key 可 mock 自测。"""
+    key = cfg.get("api_key") or os.environ.get("DEEPSEEK_API_KEY")
+    if not key:
+        if cfg.get("mock"):
+            return "mock-deepseek:" + str(请求)
+        raise RuntimeError("缺 DEEPSEEK_API_KEY（或开 mock=True 走自测）")
+    import urllib.request
+    req = urllib.request.Request(
+        "https://api.deepseek.com/v1/chat/completions",
+        data=json.dumps({"model": cfg.get("model", "deepseek-chat"),
+                         "messages": [{"role": "user", "content": str(请求)}]}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    with urllib.request.urlopen(req, timeout=int(cfg.get("超时", 60))) as resp:
+        体 = json.loads(resp.read().decode("utf-8"))
+    return 体["choices"][0]["message"]["content"]
+
+
+注册("图像", _图像, 描述="对本地图片做场外分解，返回五维摘要（不是语义识别）。",
+    模态="图", 维=["字", "码", "色", "声", "构"], 开=False)
+注册("搜索", _搜索, 描述="搜索公开网页，返回标题、摘要与 URL；摘要不能替代正文。",
+    模态="文", 维=[], 开=False)
+注册("deepseek", _deepseek, 描述="调用外部大模型回答一个问题。",
+    模态="文", 维=[], 开=False)

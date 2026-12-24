@@ -81,8 +81,11 @@ def main():
         各.append(h.多维分解(raw[位:位 + 65536] or raw[:65536], "图", 料, 位))
     期望 = {k: round(max(float(v.get(k, 0.0)) for v in 各), 3)
             for k in ("字", "码", "色", "声", "构")}
-    判(维 == 期望 and set(维) == {"字", "码", "色", "声", "构"},
-       "CO2 五维与场外分解一致且无合成总分", 维)
+    子 = {k: 维.get(k) for k in ("字", "码", "色", "声", "构")}
+    外 = {k: v for k, v in 维.items() if k not in ("字", "码", "色", "声", "构")}
+    判(子 == 期望 and all(k.startswith("图") and -1.0 <= float(v) <= 1.0 for k, v in 外.items())
+       and not ({"分", "权"} & set(维)),
+       "CO2 五维与场外分解一致、外部视觉维只作 图.* 并列", {"五维": 子, "外部维数": len(外)})
     判("总分：" not in 材[0]["content"] and "未合成总分" in 材[0]["content"],
        "CO2b 摘要不写总分、只逐维出证", 材[0]["content"].splitlines()[4])
 

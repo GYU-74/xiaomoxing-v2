@@ -56,6 +56,38 @@ cfg = dict(权重库.默认配置); cfg.update({"开": True, "上限": 8})
 v, 因 = 权重库.取维("话", {"开": True, "库径": "/tmp/不存在的库_xxxx.safetensors"})
 判(v == {} and "探测" in 因, "CL10 开了但库坏 → 仍拒", 因)
 
+# CL11 换库自动隔离前缀：同库同名，新库自动换名
+旧配置路径 = 权重库.配置路径
+tmp2 = tempfile.mkdtemp()
+try:
+    权重库.配置路径 = os.path.join(tmp2, "权重库.json")
+    权重库._前缀表缓存.clear()
+    A = os.path.join(tmp2, "A"); os.makedirs(A)
+    B = os.path.join(tmp2, "B"); os.makedirs(B)
+    open(os.path.join(A, "model.onnx"), "wb").write(b"A" * 4096)
+    open(os.path.join(A, "vocab.txt"), "wb").write(b"vocabA")
+    open(os.path.join(A, "vision.onnx"), "wb").write(b"VA" * 4096)
+    open(os.path.join(B, "model.onnx"), "wb").write(b"B" * 4096)
+    open(os.path.join(B, "vocab.txt"), "wb").write(b"vocabB")
+    open(os.path.join(B, "vision.onnx"), "wb").write(b"VB" * 4096)
+    词 = ("model.onnx", "vocab.txt")
+    a1 = 权重库._定前缀("词", "文", A, 词)
+    b1 = 权重库._定前缀("词", "文", B, 词)
+    a2 = 权重库._定前缀("词", "文", A, 词)
+    判(a1 == "文" and 权重库._定前缀("图", "图", A, ("vision.onnx",)) == "图",
+       "CL11a 第一个库用基础前缀", {"词": a1})
+    判(b1 == "文2_" and a2 == "文", "CL11b 换库自动换名、原库仍回原名", {"B": b1, "A": a2})
+    判(权重库._定前缀("图", "图", B, ("vision.onnx",)) == "图2_",
+       "CL11c 图库换库同样自动改名")
+    权重库._前缀表缓存.clear()
+    判(权重库._定前缀("词", "文", B, 词) == "文2_",
+       "CL11d 前缀归属落盘：重读后仍记着")
+    判(权重库._定前缀("词", "文", B, 词, 白名单=["文0"]) == "文",
+       "CL11e 显式白名单时不改前缀")
+finally:
+    权重库.配置路径 = 旧配置路径
+    权重库._前缀表缓存.clear()
+
 print("\n合计 通过 %d / 未过 %d" % (通过, len(明细)))
 if 明细: print(json.dumps(明细, ensure_ascii=False, indent=2))
 sys.exit(0 if not 明细 else 1)

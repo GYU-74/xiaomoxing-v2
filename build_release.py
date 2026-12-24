@@ -21,6 +21,7 @@ WIN_BASE = Path(os.environ.get(
 PIL_WHEEL = Path(os.environ.get(
     "XM_PILLOW_WHEEL",
     str(WS / "pillow-win" / "pillow-12.2.0-cp312-cp312-win_amd64.whl")))
+ONNX_WHEEL_DIR = Path(os.environ.get("XM_ONNX_WHEEL_DIR", str(WS / "onnx-win")))
 OUT_WIN = WS / f"小模型Qt_Windows_x64_免Python_{VERSION}_{DATE}.zip"
 OUT_PATCH = WS / f"小模型Windows_{VERSION}_覆盖补丁_{DATE}.zip"
 OUT_SRC = WS / f"小模型Qt前台_{VERSION}_源码_{DATE}.zip"
@@ -34,7 +35,8 @@ APP_FILES = [
     "work_trace.py", "dev_code.py", "app_studio.py", "studio_web.py", "studio_static.py",
     "workbench_v8.py", "Windows实机验收.py", "验收侧栏与终端.bat",
     "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
-    "记忆账.py", "外部能力.py", "权重库.py", "命名.py", "命名_命令书_Windows.bat",
+    "记忆账.py", "外部能力.py", "权重库.py", "权重库.json", "句向量.py", "膜.py",
+    "器官_触觉.py", "器官_视频.py", "器官/touch_ring_v12_销刺版.py", "命名.py", "命名_命令书_Windows.bat",
     "场域家档.py", "同义词表.txt", "从零配置自学习模型教科书.md",
     "frags.example.json", "frags.assoc.json",
     "01_细胞源式主件.txt", "02_环境源式主件.txt", "03_事件泵源式.txt",
@@ -136,6 +138,9 @@ Linux 回环 P1–P9、S1–S9、T1–T10、V1–V8、L1–L9、R1–R8、D1–D
 - 可选权重库默认关闭，支持白名单/非零阈/数量上限过滤、库径更换与格式探测，不在 Qt 前台操作；
   safetensors/gguf 的句向量读取仍是已标明边界，不能声称已取真实外部权重。
 - 外部能力按 SKILL 注册，结果入流参与事件；附 deepseek 接口，真实第三方 API 未在本轮实测。
+- 方案 A（2026-12-24）：权重库开箱可用——内置 bge-small-zh（文本，512 维→文.*）与
+  CLIP ViT-B/32（图片，512 维→图.*）ONNX 小库（模型库/）及 Windows onnxruntime+numpy；
+  换库按内容指纹自动隔离前缀（权重库_前缀表.json）；句向量层（句向量.py）只出证不进排名。
 - 命名命令书支持手填、模板、导入、查看与换壳；完整包可在 小模型_本地版_v2 目录运行
   “命名_命令书_Windows.bat”，核写入便携版 XiaoMoXingData，不在 Qt 前台新增权重操作。
 - 附《从零配置自学习模型教科书》；Windows 完整包复用旧包 Python 3.12/PySide6 6.9.3 运行时，
@@ -328,7 +333,7 @@ def write_app(root, files=APP_FILES, assets=False):
             data = config_bytes(data)
         (app / name).parent.mkdir(parents=True, exist_ok=True)
         (app / name).write_bytes(data)
-    for dirname in ("EVA训练手册",):
+    for dirname in ("EVA训练手册", "模型库"):
         shutil.copytree(HERE / dirname, app / dirname, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     if assets:
@@ -383,6 +388,7 @@ def build_patch():
     root.mkdir(parents=True)
     write_app(root)
     install_pillow(root)   # 覆盖补丁也要能开真像素（判据 CO9）
+    install_onnx(root)     # 覆盖补丁也带 onnxruntime（方案 A）
     (root / "覆盖说明.txt").write_text(PATCH_README, encoding="utf-8")
     checksums(root)
     make_zip(root, OUT_PATCH)
@@ -403,6 +409,29 @@ def install_pillow(root):
             z.extract(info, dest)
             n += 1
     print("PILLOW", n, "files ->", dest, flush=True)
+    return True
+
+
+def install_onnx(root):
+    """把 Windows 版 onnxruntime+numpy 装进便携运行时（方案 A：权重库开箱可用）。"""
+    轮子 = ("protobuf", "flatbuffers", "packaging", "numpy", "onnxruntime")
+    dest = root / "小模型_本地版_v2" / "python" / "Lib" / "site-packages"
+    dest.mkdir(parents=True, exist_ok=True)
+    if not ONNX_WHEEL_DIR.is_dir():
+        print("WARN 未找到 onnxruntime 轮子目录：", ONNX_WHEEL_DIR, flush=True)
+        return False
+    for 名 in 轮子:
+        hits = sorted(ONNX_WHEEL_DIR.glob(名 + "-*.whl"))
+        if not hits:
+            print("WARN 缺轮子", 名, flush=True)
+            return False
+        with zipfile.ZipFile(hits[-1]) as z:
+            for info in z.infolist():
+                top = info.filename.split("/")[0]
+                if info.is_dir() or top.endswith(".dist-info") or top.endswith(".data"):
+                    continue
+                z.extract(info, dest)
+        print("WHEEL", 名, hits[-1].name, flush=True)
     return True
 
 
@@ -438,6 +467,7 @@ def build_windows():
         shutil.rmtree(app / dirname, ignore_errors=True)
     write_app(root, assets=True)
     install_pillow(root)
+    install_onnx(root)
     assert (root / "启动小模型Qt.bat").is_file()
     assert (root / "小模型_本地版_v2/python/python.exe").is_file()
     assert (root / "小模型_本地版_v2/python/pythonw.exe").is_file()
@@ -464,6 +494,9 @@ def verify():
             app = root + "/小模型_本地版_v2/"
             for name in APP_FILES:
                 assert z.read(app + name) == (HERE / name).read_bytes(), name
+            assert any(x in z.namelist() for x in (app + "模型库/text_zh/model.onnx",))
+            assert app + "模型库/img_clip/vision.onnx" in z.namelist()
+            assert app + "模型库/text_zh/vocab.txt" in z.namelist()
             forbidden = [n for n in z.namelist() if any(x in n for x in (
                 "XiaoMoXingData/", "browser_profile", "__pycache__/", "训练运行/",
                 "adapter_model", "群聊配置.json", "连接来源.json", "同步状态.json",
@@ -476,6 +509,10 @@ def verify():
                     assert app + "python/Lib/site-packages/PIL/Image.py" in z.namelist()
                     assert any(n.endswith("PIL/_imaging.cp312-win_amd64.pyd")
                                for n in z.namelist())
+                assert app + "python/Lib/site-packages/onnxruntime/__init__.py" in z.namelist()
+                assert any(n.endswith("capi/onnxruntime_pybind11_state.pyd")
+                           for n in z.namelist())
+                assert any("/numpy/__init__.py" in n for n in z.namelist())
                 pth_name = app + "python/python312._pth"
                 assert ".." in z.read(pth_name).decode("utf-8-sig").splitlines()
                 cfg = json.loads(z.read(app + "总线配置.json").decode("utf-8-sig"))
@@ -495,7 +532,8 @@ if __name__ == "__main__":
                  "work_trace.py", "dev_code.py", "app_studio.py",
                  "studio_web.py", "studio_static.py", "workbench_v8.py",
                  "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
-                 "记忆账.py", "外部能力.py", "权重库.py", "命名.py",
+                 "记忆账.py", "外部能力.py", "权重库.py", "句向量.py", "膜.py",
+                 "器官_触觉.py", "器官_视频.py", "命名.py",
                  "场域家档.py", "05_宿主解释器.py", "跑起来.py",
                  "一式引擎/05_宿主解释器_v5.2.py", "Windows实机验收.py"):
         py_compile.compile(str(HERE / name), doraise=True)

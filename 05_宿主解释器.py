@@ -140,8 +140,19 @@ _维标 = {"字": 0.60, "码": 1.00, "色": 0.60, "声": 0.60, "构": 0.75}
 
 
 def _维归一(raw):
-    return {k: round(min(1.0, max(0.0, float(raw.get(k, 0.0))) * _维标[k]), 3)
-            for k in ("字", "码", "色", "声", "构")}
+    """五维恒在（沉默=0），未知维照原值保留——3D/视频/音乐的 形/动/律 不被丢掉（判据 CP6）。"""
+    raw = raw or {}
+    out = {k: round(min(1.0, max(0.0, float(raw.get(k, 0.0))) * _维标[k]), 3)
+           for k in ("字", "码", "色", "声", "构")}
+    for k, v in raw.items():
+        if k in out:
+            continue
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        out[str(k)] = round(min(1.0, max(0.0, f)), 3)
+    return out
 
 
 def _文维(块):
