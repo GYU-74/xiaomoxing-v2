@@ -13,11 +13,14 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 WS = HERE.parent.parent
-DATE = os.environ.get("XM_RELEASE_DATE", "20261223")
+DATE = os.environ.get("XM_RELEASE_DATE", "20261224")
 VERSION = "复合工作台_IDE_Agent_V8_2"
 WIN_BASE = Path(os.environ.get(
     "XM_WINDOWS_BASE",
-    str(WS / "小模型Qt_Windows_x64_免Python_GBK修复版_20261215.zip")))
+    str(WS / "小模型Qt_Windows_x64_免Python_复合工作台_IDE_Agent_V8_2_20261223.zip")))
+PIL_WHEEL = Path(os.environ.get(
+    "XM_PILLOW_WHEEL",
+    str(WS / "pillow-win" / "pillow-12.2.0-cp312-cp312-win_amd64.whl")))
 OUT_WIN = WS / f"小模型Qt_Windows_x64_免Python_{VERSION}_{DATE}.zip"
 OUT_PATCH = WS / f"小模型Windows_{VERSION}_覆盖补丁_{DATE}.zip"
 OUT_SRC = WS / f"小模型Qt前台_{VERSION}_源码_{DATE}.zip"
@@ -31,7 +34,8 @@ APP_FILES = [
     "work_trace.py", "dev_code.py", "app_studio.py", "studio_web.py", "studio_static.py",
     "workbench_v8.py", "Windows实机验收.py", "验收侧栏与终端.bat",
     "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
-    "场域家档.py", "同义词表.txt",
+    "记忆账.py", "外部能力.py", "权重库.py", "命名.py", "命名_命令书_Windows.bat",
+    "场域家档.py", "同义词表.txt", "从零配置自学习模型教科书.md",
     "frags.example.json", "frags.assoc.json",
     "01_细胞源式主件.txt", "02_环境源式主件.txt", "03_事件泵源式.txt",
     "04_榜样输入清单.json", "05_宿主解释器.py",
@@ -126,7 +130,20 @@ V8.2 整体框架（默认启动入口）：
 Linux 回环 P1–P9、S1–S9、T1–T10、V1–V8、L1–L9、R1–R8、D1–D8、J1–J10 与 Qt offscreen U1–U6 已验收；
 600 工作事件 RSS 24232→21684 KiB。Windows 实机和冻结包仍须另验。
 
-本轮模型与客户端更新（2026-12-23）：
+本轮自学习模型同步（2026-12-24）：
+- 同步一份记忆账 W、带源事件签名、对话结果并列式入流、CH2b 欠债睡、CH6 常开激应、
+  CG3 代际指纹等当前模型代码；前台仍只展示，不在这里另建账或排序。
+- 可选权重库默认关闭，支持白名单/非零阈/数量上限过滤、库径更换与格式探测，不在 Qt 前台操作；
+  safetensors/gguf 的句向量读取仍是已标明边界，不能声称已取真实外部权重。
+- 外部能力按 SKILL 注册，结果入流参与事件；附 deepseek 接口，真实第三方 API 未在本轮实测。
+- 命名命令书支持手填、模板、导入、查看与换壳；完整包可在 小模型_本地版_v2 目录运行
+  “命名_命令书_Windows.bat”，核写入便携版 XiaoMoXingData，不在 Qt 前台新增权重操作。
+- 附《从零配置自学习模型教科书》；Windows 完整包复用旧包 Python 3.12/PySide6 6.9.3 运行时，
+  只更新应用源码、教材、清单和索引。Windows exe 与实机界面仍须 Windows 首验。
+- 实测：Python 3.12 编译通过；Python 3.14 + Pillow 12.2.0 在隔离数据目录完成 52/52 套全量验收。
+  首次 Python 3.12 全跑为 50/52，两套家档仅因该环境缺 Pillow 失败，随后由上述完整复跑覆盖通过。
+
+本轮模型与客户端更新（2026-12-23，历史留档）：
 - 判据 BX：记忆权五维并列（证据/情境/经验/工作/锚，只出支持/冲突/沉默，不合成总分、不写结果），
   工作权为当前事件词面/外部/激发+被激发的五记忆维，按不等式占优并列层排序；去掉标量聚合权、
   调制、参与度与 state["权"] 结果缓存。
@@ -237,9 +254,15 @@ Windows 新版尚未实机首验；真实第三方模型/账号、V7 真实 API 
 PATCH_README = """Windows 覆盖补丁 · 复合应用工作台 V8.2
 ====================================
 
+2026-12-24：同步当前一份记忆账、并列式对话入流、可选权重库、外部能力 SKILL、命名命令书
+与《从零配置自学习模型教科书》。新增 命名_命令书_Windows.bat；权重库默认关闭，不在前台操作。
+本版聊天附件支持图片（拖入或 Ctrl+V 粘贴）：本地场外分解出五维摘要，同一份账入流，不外发原图。
+补丁内已带 Pillow（python/Lib/site-packages/PIL），旧版没有 PIL 的也能开真像素。
+真实 deepseek API、真实外部权重读取和 Windows 实机界面未在本轮验证。
+
 1. 完全退出 Qt、训练加载测试进程和正在运行的总线。
-2. 将本补丁内 小模型_本地版_v2 中的全部文件复制到旧版同名目录并覆盖。
-3. 保留 python 文件夹、XiaoMoXingData 和现有群聊配置。
+2. 将本补丁内 小模型_本地版_v2 中的全部文件复制到旧版同名目录并覆盖（含 python/Lib/site-packages/PIL）。
+3. 保留旧的 python 其余内容、XiaoMoXingData 和现有群聊配置，不要删旧 python 目录。
 4. 重新启动“启动小模型Qt.bat”。默认进入 V8.2 复合工作台：IDE 主窗口 + 独立 Agent
    + 后台中心。Agent 中选择外部 AI 成员并输入需求，点“构建并运行”可自动建项目、
    写 Python/HTML 并运行；IDE 中可编辑保存源码、运行/停止、查看终端和生成物。
@@ -359,9 +382,28 @@ def build_patch():
     root = STAGE / OUT_PATCH.stem
     root.mkdir(parents=True)
     write_app(root)
+    install_pillow(root)   # 覆盖补丁也要能开真像素（判据 CO9）
     (root / "覆盖说明.txt").write_text(PATCH_README, encoding="utf-8")
     checksums(root)
     make_zip(root, OUT_PATCH)
+
+
+def install_pillow(root):
+    """把 Windows 版 Pillow 装进便携运行时（判据 CO9：图附件走真像素）。"""
+    if not PIL_WHEEL.is_file():
+        print("WARN 未找到 Pillow 轮子，Windows 包将只有字节代理：", PIL_WHEEL, flush=True)
+        return False
+    dest = root / "小模型_本地版_v2" / "python" / "Lib" / "site-packages"
+    dest.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with zipfile.ZipFile(PIL_WHEEL) as z:
+        for info in z.infolist():
+            if info.is_dir() or not info.filename.startswith(("PIL/", "pillow-")):
+                continue
+            z.extract(info, dest)
+            n += 1
+    print("PILLOW", n, "files ->", dest, flush=True)
+    return True
 
 
 def build_windows():
@@ -391,7 +433,11 @@ def build_windows():
                 target.write_bytes(config_bytes(z.read(info)))
             else:
                 target.write_bytes(z.read(info))
-    write_app(root)
+    app = root / "小模型_本地版_v2"
+    for dirname in ("榜样原件", "分子链库"):
+        shutil.rmtree(app / dirname, ignore_errors=True)
+    write_app(root, assets=True)
+    install_pillow(root)
     assert (root / "启动小模型Qt.bat").is_file()
     assert (root / "小模型_本地版_v2/python/python.exe").is_file()
     assert (root / "小模型_本地版_v2/python/pythonw.exe").is_file()
@@ -416,18 +462,7 @@ def verify():
             for rel, expected in rows.items():
                 assert sha256_bytes(z.read(root + "/" + rel)) == expected, rel
             app = root + "/小模型_本地版_v2/"
-            for name in ("qt_app.py", "connected_sources.py", "source_sync.py",
-                         "memory_archive.py", "eva_handbook.py", "group_chat.py", "chat_attachments.py",
-                         "local_training.py", "training_worker.py", "field_work.py",
-                         "field_runner.py", "field_worker.py", "work_assistant.py",
-                         "work_trace.py", "dev_code.py", "app_studio.py",
-                         "studio_web.py", "studio_static.py", "workbench_v8.py",
-                         "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
-                         "场域家档.py", "同义词表.txt",
-                         "frags.example.json", "frags.assoc.json",
-                         "01_细胞源式主件.txt", "02_环境源式主件.txt", "03_事件泵源式.txt",
-                         "04_榜样输入清单.json", "05_宿主解释器.py", "跑起来.py",
-                         "一式引擎/05_宿主解释器_v5.2.py", "一式引擎/01_一式源式主件_v5.txt"):
+            for name in APP_FILES:
                 assert z.read(app + name) == (HERE / name).read_bytes(), name
             forbidden = [n for n in z.namelist() if any(x in n for x in (
                 "XiaoMoXingData/", "browser_profile", "__pycache__/", "训练运行/",
@@ -437,6 +472,17 @@ def verify():
             if package == OUT_WIN:
                 assert any(n.endswith("/python.exe") for n in z.namelist())
                 assert any(n.endswith("/QtWebEngineProcess.exe") for n in z.namelist())
+                if PIL_WHEEL.is_file():
+                    assert app + "python/Lib/site-packages/PIL/Image.py" in z.namelist()
+                    assert any(n.endswith("PIL/_imaging.cp312-win_amd64.pyd")
+                               for n in z.namelist())
+                pth_name = app + "python/python312._pth"
+                assert ".." in z.read(pth_name).decode("utf-8-sig").splitlines()
+                cfg = json.loads(z.read(app + "总线配置.json").decode("utf-8-sig"))
+                assert cfg.get("令牌") == "" and cfg.get("已签卡") == []
+                for name in ("分子链库/层目录.txt", "分子链库/层0.txt",
+                             "分子链库/层1.txt", "分子链库/层2.txt"):
+                    assert z.read(app + name) == (HERE / name).read_bytes(), name
         print("VERIFIED", package.name, len(rows), "hashes", flush=True)
 
 
@@ -449,6 +495,7 @@ if __name__ == "__main__":
                  "work_trace.py", "dev_code.py", "app_studio.py",
                  "studio_web.py", "studio_static.py", "workbench_v8.py",
                  "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
+                 "记忆账.py", "外部能力.py", "权重库.py", "命名.py",
                  "场域家档.py", "05_宿主解释器.py", "跑起来.py",
                  "一式引擎/05_宿主解释器_v5.2.py", "Windows实机验收.py"):
         py_compile.compile(str(HERE / name), doraise=True)

@@ -333,16 +333,31 @@ class ToggleSwitch(QCheckBox):
 
 
 class GroupInputEdit(QTextEdit):
-    """Enter 发送，Shift+Enter 换行；文件/文件夹可直接拖入。"""
+    """Enter 发送，Shift+Enter 换行；文件/文件夹可直接拖入，截图可 Ctrl+V 粘贴。"""
 
     sendRequested = Signal()
     filesDropped = Signal(list)
     dragStateChanged = Signal(bool)
+    imagePasted = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._drag_active = False
+
+    def canInsertFromMimeData(self, source):
+        if source.hasImage():
+            return True
+        return super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source):
+        # 剪贴板里是图（截图/复制的图片）时不插字符，转成附件（判据 CO8）。
+        if source.hasImage():
+            image = QImage(source.imageData())
+            if not image.isNull():
+                self.imagePasted.emit(image)
+                return
+        super().insertFromMimeData(source)
 
     def keyPressEvent(self, event: QKeyEvent):
         if (event.key() in (Qt.Key_Return, Qt.Key_Enter)
@@ -4063,9 +4078,10 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.chat_input = GroupInputEdit()
         self.chat_input.setObjectName("GroupInput")
         self.chat_input.setFixedHeight(72)
-        self.chat_input.setPlaceholderText("输入问题，Enter 发送；可拖入文本、代码、DOCX 或文件夹")
+        self.chat_input.setPlaceholderText("输入问题，Enter 发送；可拖入文本、代码、DOCX、图片或文件夹，截图可 Ctrl+V")
         self.chat_input.sendRequested.connect(self.send_chat)
         self.chat_input.filesDropped.connect(lambda paths: self.add_chat_attachments(paths))
+        self.chat_input.imagePasted.connect(self.add_pasted_chat_image)
         self.chat_input.dragStateChanged.connect(self._set_drop_highlight)
         outer.addWidget(self.chat_input)
         row = QHBoxLayout()
@@ -4129,6 +4145,32 @@ print('已生成 验收摘要.csv 和 说明.md')
         self._refresh_attachment_label(self.chat_attachment_label,
                                        self._chat_attachments, notice)
         self.chat_attachment_remove.setVisible(bool(self._chat_attachments))
+
+    def _save_pasted_image(self, image):
+        """剪贴板图片落成临时 PNG，走与拖入相同的附件链（判据 CO8）。"""
+        folder = os.path.join(tempfile.gettempdir(), "xiaomoxing-paste")
+        os.makedirs(folder, exist_ok=True)
+        name = "粘贴图_%s_%s.png" % (time.strftime("%Y%m%d_%H%M%S"), uuid.uuid4().hex[:6])
+        path = os.path.join(folder, name)
+        if not image.save(path, "PNG"):
+            raise ValueError("剪贴板图片保存失败")
+        return path
+
+    def add_pasted_chat_image(self, image):
+        try:
+            path = self._save_pasted_image(image)
+        except Exception as exc:
+            self.show_error("附件", str(exc)[:300])
+            return
+        self.add_chat_attachments([path])
+
+    def add_pasted_group_image(self, image):
+        try:
+            path = self._save_pasted_image(image)
+        except Exception as exc:
+            self.show_error("附件", str(exc)[:300])
+            return
+        self.add_group_attachments([path])
 
     def clear_chat_attachments(self):
         self._chat_attachments = []
@@ -6499,10 +6541,11 @@ print('已生成 验收摘要.csv 和 说明.md')
         self.group_input = GroupInputEdit()
         self.group_input.setObjectName("GroupInput")
         self.group_input.setFixedHeight(84)
-        self.group_input.setPlaceholderText("发送给群聊… 输入 @ 选择成员；可拖入文件或文件夹")
+        self.group_input.setPlaceholderText("发送给群聊… 输入 @ 选择成员；可拖入文件、图片或文件夹，截图可 Ctrl+V")
         self.group_input.setToolTip(LOCAL_TOOL_HELP)
         self.group_input.sendRequested.connect(self.send_group_message)
         self.group_input.filesDropped.connect(self.add_group_attachments)
+        self.group_input.imagePasted.connect(self.add_pasted_group_image)
         self.group_input.dragStateChanged.connect(self._set_drop_highlight)
         outer.addWidget(self.group_input)
         input_row = QHBoxLayout()
