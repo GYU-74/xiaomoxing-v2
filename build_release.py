@@ -36,6 +36,7 @@ APP_FILES = [
     "workbench_v8.py", "Windows实机验收.py", "验收侧栏与终端.bat",
     "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
     "记忆账.py", "外部能力.py", "权重库.py", "权重库.json", "句向量.py", "膜.py",
+    "外接器.py",
     "器官_触觉.py", "器官_视频.py", "器官/touch_ring_v12_销刺版.py", "命名.py", "命名_命令书_Windows.bat",
     "场域家档.py", "同义词表.txt", "从零配置自学习模型教科书.md",
     "frags.example.json", "frags.assoc.json",
@@ -533,7 +534,7 @@ if __name__ == "__main__":
                  "work_trace.py", "dev_code.py", "app_studio.py",
                  "studio_web.py", "studio_static.py", "workbench_v8.py",
                  "接口总线服务.py", "场域编程.py", "expbook.py", "引擎门面.py",
-                 "记忆账.py", "外部能力.py", "权重库.py", "句向量.py", "膜.py",
+                 "记忆账.py", "外部能力.py", "权重库.py", "句向量.py", "膜.py", "外接器.py",
                  "器官_触觉.py", "器官_视频.py", "命名.py",
                  "场域家档.py", "05_宿主解释器.py", "跑起来.py",
                  "一式引擎/05_宿主解释器_v5.2.py", "Windows实机验收.py"):
