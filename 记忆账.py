@@ -22,10 +22,8 @@ import os
 import threading
 import time
 
-# 关联视图的条目上限：只是视图，删掉不影响账；超出按拍号先进先出
-联想条目上限 = 20000
-# 每写这么多行入流落一次快照：起机只需重放尾段（快照仍是同一份账，不是第二份）
-快照每 = 500
+# 不设条目上限：联想视图保留全部入流索引（与日志同序，不截断）。
+# 快照触发不设固定阈值：行数比上次快照翻倍才落一次（1,2,4,8…自缩放）。
 
 
 def _规维(反馈):
@@ -73,6 +71,7 @@ class 记忆账:
         self.入流总数 = 0
         self.已写行数 = 0
         self.重放行数 = 0
+        self._末快照 = 0        # 上次落快照时的日志行数（翻倍才落下一次，自缩放无固定阈值）
         self.快照 = os.path.join(self.根, "记忆账快照.json")
         self._重放()
 
@@ -91,12 +90,13 @@ class 记忆账:
                 if 0 <= int(s.get("日志行数", -1)) <= 总行:
                     self._恢复(s)
                     起 = int(s["日志行数"])
+                    self._末快照 = 起
             except Exception:
                 起 = 0                       # 快照坏了就当没快照，宁可慢也不带病
         if 起 == 0:
             self.入流总数 = 0
         self._重放到尾(起)
-        self._建索引()                        # 联想是视图：只留最近 联想条目上限 条，不影响账
+        self._建索引()                        # 联想是视图：全量索引，不截断，不影响账
         self.已写行数 = 总行
 
     def _重放到尾(self, 起=0):
@@ -152,12 +152,14 @@ class 记忆账:
             盒.v = float(v)
             宿.W[k] = mod.Dot({"权": 盒})
 
+    def _该快照(self):
+        """行数比上次落快照翻倍才落（1,2,4,8…）：不自造阈值，随账自缩放。"""
+        return self.已写行数 >= max(1, self._末快照 * 2)
+
     def _写快照(self):
-        """每写若干行落一次快照；账太大就不写（宁慢不炸），起机回落到全量重放。"""
+        """落一次快照（日志行数/入流数 与已写入行对齐）；不设大小上限。"""
         宿 = self.宿主
         W = 宿.W
-        if len(W) > 500000:
-            return
         缓 = [{k: getattr(a, k) for k in ("文", "题", "极", "源", "权", "生",
                                           "印证", "态", "合自", "判")}
               for a in 宿.缓]
@@ -170,6 +172,7 @@ class 记忆账:
             json.dump(obj, f, ensure_ascii=False)
             f.flush()
         os.replace(tmp, self.快照)
+        self._末快照 = self.已写行数
 
     def _一拍(self, d):
         """推进一拍：入流律把断言放进缓，共积律把 学习率×权 当场加进 W。"""
@@ -224,10 +227,6 @@ class 记忆账:
             旧.update({"次数": 旧.get("次数", 0) + 1, "拍": int(行.get("拍") or 旧.get("拍", 0)),
                        "时": int(行.get("时") or 旧.get("时", 0)),
                        "源": str(行.get("源") or 旧.get("源", "")), "对": 对, "分": 分})
-        if len(self.索引) > 联想条目上限:
-            最旧 = sorted(self.索引, key=lambda k: self.索引[k].get("拍", 0))
-            for k in 最旧[:len(self.索引) - 联想条目上限]:
-                self.索引.pop(k, None)
         if 计总数:
             self.入流总数 += 1
 
@@ -258,7 +257,7 @@ class 记忆账:
                     f.flush()   # 只 flush 到 OS：训练每拍一条，逐条 fsync 会把训练拖慢
                 self.已写行数 += 1
             self._记索引(行)
-            if 记 and self.已写行数 % 快照每 == 0:
+            if 记 and self._该快照():
                 self._写快照()      # 快照的 日志行数/入流数 与已写入的行严格对齐
             return dict(行)
 
@@ -286,7 +285,7 @@ class 记忆账:
                 self.已写行数 += 1
                 with open(self.日志, "a", encoding="utf-8") as f:
                     f.write(json.dumps(行, ensure_ascii=False) + "\n")
-            if self.已写行数 % 快照每 == 0:
+            if self._该快照():
                 self._写快照()
         return {"拍": r["拍"], "条数": len(行们), "式子": [x["文"] for x in 行们]}
 

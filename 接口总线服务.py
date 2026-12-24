@@ -337,20 +337,47 @@ def 片段并列出证(text, top=5):
 
 
 # ======== 对话（分子链检索） ========
+def 维比(问维, 候维):
+    """逐维独立相似（0..1）：同维名才比，各维独立，不合成总分（判据 CT）。
+
+    单维相似 = 1 − min(1, |问值−候值|)；候选缺该维取 0；
+    维名从问维表动态取——新增器官维名不改代码即可进入。
+    """
+    出 = {}
+    for k in sorted(问维 or {}):
+        if k not in (候维 or {}):
+            出[k] = 0.0
+            continue
+        try:
+            a = float((问维 or {}).get(k))
+            b = float((候维 or {}).get(k))
+        except (TypeError, ValueError):
+            出[k] = 0.0
+            continue
+        出[k] = round(1.0 - min(1.0, abs(a - b)), 4)
+    return 出
+
+
 def _排名键(h):
     """对话排序键：只有工作序（当轮谁主事）。
 
     判据 CG1：存在序（`账.权`／位序／锁）**不进排名**。低权条目只要当轮相关，
     照样压过高位的根——"比权只决定存在，不决定这一轮谁上"。
     账权仍随命中返回，作并列出证用（读即出证），不参与比较。
+    判据 CT：器官维（触.*/图.*/视.* 及以后新维）各占独立位置，逐维比、不合成总分；
+    无维比时仍是原 6 项。
     """
     w = (h.get("并列权") or {}).get("工作权") or {}
-    return (-int(h.get("分") or 0),
-            -float(w.get("词面", 0) or 0),
-            -float(w.get("外部", 0) or 0),
-            -float(w.get("激发", 0) or 0),
-            -float(w.get("结果", 0) or 0),
-            -float(h.get("向量") or 0))
+    键 = [-int(h.get("分") or 0),
+         -float(w.get("词面", 0) or 0),
+         -float(w.get("外部", 0) or 0),
+         -float(w.get("激发", 0) or 0),
+         -float(w.get("结果", 0) or 0),
+         -float(h.get("向量") or 0)]
+    维 = h.get("维比") or {}
+    for k in sorted(维):
+        键.append(-float(维.get(k, 0) or 0))
+    return tuple(键)
 
 
 def chat_query(text, 临时材料=None):
@@ -413,6 +440,9 @@ def chat_query(text, 临时材料=None):
         命中 = [dict(h, 向量=(_余弦(text, h.get("句", "")) if text.strip() else 0.0),
                      语义=(_语义(text, h.get("句", "")) if text.strip() else None),
                      账=(账.读W(h.get("句", "")) if 账 else {}))
+                for h in 命中]
+        问维表 = (问W.get("维表") or {}) if isinstance(问W, dict) else {}
+        命中 = [dict(h, 维比=维比(问维表, ((h.get("账") or {}).get("维表") or {})))
                 for h in 命中]
         # 排序只用工作序（当轮谁主事）：分/词面/外部/激发/结果/向量。
         # 判据 CG1：存在序（账.权／位序／锁）不参与排名——比权只决定“是不是根”，不决定“这轮谁上”。
