@@ -178,6 +178,35 @@ def 账本部分():
     finally:
         shutil.rmtree(仅日志, ignore_errors=True)
 
+    # CF10 快照不丢维：维是高维取权／DNA 标尺的基础，快照必须带维落、带维还；
+    # 旧快照（无「维版」标记、缓里没维）一律不认，退回逐行重放——快照可丢，账不可残。
+    维TD = tempfile.mkdtemp(prefix="cf_dim_")
+    try:
+        zz = m.记忆账(维TD)
+        维 = {"字": 0.9, "色": 0.4, "构": 0.2}
+        维文 = "维不能丢"
+        zz.入流(维文, 源="真人", 权=1.0, 维=维)
+        zz._写快照()
+        快照 = json.load(open(zz.快照, encoding="utf-8"))
+        前 = zz.读W(维文)["维数"]
+        zz2 = m.记忆账(维TD)               # 重启：走快照
+        后 = zz2.读W(维文)["维数"]
+        判(快照.get("维版") == 1 and "维" in (快照["缓"][0]) and 前 == 3 and 后 == 前,
+           "CF10 快照带维：重启后读W 维数不减",
+           {"维版": 快照.get("维版"), "维数": [前, 后]})
+        旧 = {"日志行数": 快照["日志行数"], "机": 快照["机"], "S": 快照["S"],
+              "混册": [], "入流数": 快照["入流数"],
+              "缓": [{k: v for k, v in r.items() if k != "维"} for r in 快照["缓"]],
+              "W": 快照["W"]}
+        with open(zz.快照, "w", encoding="utf-8") as f:
+            json.dump(旧, f, ensure_ascii=False)
+        zz3 = m.记忆账(维TD)
+        判(zz3.状态()["重放行数"] > 0 and zz3.读W(维文)["维数"] == 3,
+           "CF10b 旧快照不认：无维快照退回全量重放，维从日志重建",
+           {"重放": zz3.状态()["重放行数"], "维数": zz3.读W(维文)["维数"]})
+    finally:
+        shutil.rmtree(维TD, ignore_errors=True)
+
 
 def 总线部分():
     """CF1 静态 / CF7 旧字段：模块内直接调 chat_query。"""

@@ -28,7 +28,8 @@ def 搜索入流(账, 名, 文, 配置=None):
         return None, 因
     if not 结果:
         return None, "空结果"
-    r = 账.入流(结果, 源=名, 权=float((配置 or {}).get("权", 1.0)))
+    _权 = (配置 or {}).get("权")
+    r = 账.入流(结果, 源=名, 权=(None if _权 is None else float(_权)))
     return r, ""
 
 

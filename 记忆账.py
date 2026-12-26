@@ -26,6 +26,16 @@ import time
 # 快照触发不设固定阈值：行数比上次快照翻倍才落一次（1,2,4,8…自缩放）。
 
 
+def 耗token(文):
+    """消耗的 token 量：非空白字符数（判据 DP）。
+
+    权不再一律 1.0：入流不显式给权时，权就取这条事件实际消耗的 token 量——
+    普通一句几个字就是几个，编程/长信/带满上下文的一轮成百上千，谁耗得多谁权重高。
+    没有 tokenizer，用字符计数当 token 计量，不加换算系数（零新常数）。
+    """
+    return float(sum(1 for ch in str(文 or "") if not ch.isspace()))
+
+
 def _规维(反馈):
     """外部反馈 → 维表。维名归一（strip+casefold），免得 'Color' 与 'color' 对不上同一维。"""
     try:
@@ -98,6 +108,7 @@ class 记忆账:
         # 事件签名去重：反复说同一句话只是“调用”，不算新事件，不该涨权。
         # 签名 = 文|题|极|源（带源：榜样说的与真人说的算两个事件）。
         self.已见事件 = set()
+        self.已见维 = {}        # 签 → 已展开的维合计（判据 DR：追加要求就往上加，不覆盖）
         self.调用数 = {}
         self.入流总数 = 0
         self.已写行数 = 0
@@ -118,7 +129,8 @@ class 记忆账:
             try:
                 with open(self.快照, encoding="utf-8") as f:
                     s = json.load(f)
-                if 0 <= int(s.get("日志行数", -1)) <= 总行:
+                if (0 <= int(s.get("日志行数", -1)) <= 总行
+                        and int(s.get("维版", 0)) == 1):
                     self._恢复(s)
                     起 = int(s["日志行数"])
                     self._末快照 = 起
@@ -188,13 +200,17 @@ class 记忆账:
         return self.已写行数 >= max(1, self._末快照 * 2)
 
     def _写快照(self):
-        """落一次快照（日志行数/入流数 与已写入行对齐）；不设大小上限。"""
+        """落一次快照（日志行数/入流数 与已写入行对齐）；不设大小上限。
+
+        「维」必须随断言一起落：维是高维取权、DNA 标尺与太阳的基础，丢了就只剩空壳。
+        带「维版」标记：旧快照（无维）一律不认，退回逐行重放——快照可丢，账不可残。
+        """
         宿 = self.宿主
         W = 宿.W
         缓 = [{k: getattr(a, k) for k in ("文", "题", "极", "源", "权", "生",
-                                          "印证", "态", "合自", "判")}
+                                          "印证", "态", "合自", "判", "维")}
               for a in 宿.缓]
-        obj = {"日志行数": self.已写行数,
+        obj = {"维版": 1, "日志行数": self.已写行数,
                "机": {"拍": 宿.机.拍, "睡": 宿.机.睡, "轮": 宿.机.轮},
                "S": float(宿.S), "混册": sorted(宿.混册), "入流数": self.入流总数,
                "缓": 缓, "W": {k: float(v.权) for k, v in W.items()}}
@@ -273,8 +289,10 @@ class 记忆账:
         对 = set(self.宿主.对(文))
         分 = set(self.宿主.分子(文))
         # 边靠踩：本句每次入流算“踩”过它的所有对；顺带建反向索引（含该分子的所有键）
-        self.已见事件.add(sha16(文 + "|" + str(行.get("题") or "") + "|" +
-                              str(int(行.get("极", 1) or 1)) + "|" + str(行.get("源") or "")))
+        签 = sha16(文 + "|" + str(行.get("题") or "") + "|" +
+                  str(int(行.get("极", 1) or 1)) + "|" + str(行.get("源") or ""))
+        self.已见事件.add(签)
+        self.已见维[签] = _规维(行.get("维"))
         踩 = int(行.get("拍") or 0) or int(self.宿主.机.拍) or 1   # 拍未知按当前拍，免被当成“很久没踩”
         for k in 对:
             self.踩拍[k] = 踩
@@ -291,22 +309,57 @@ class 记忆账:
         if 计总数:
             self.入流总数 += 1
 
+    # ---------- 判据 DQ：权不是钉死的数，是每次调取的占比 ----------
+    def 可调token(self, 加文=None):
+        """此刻能被同时调取的事件 token 总量（同一文只算一次，被覆盖的不算）。
+
+        `加文` 用于入流前先把本条自己算进去：还没进账的事件，也是这一次可调取的一份。
+        """
+        文们 = set()
+        for a in self.宿主.缓:
+            if str(getattr(a, "态", "活") or "活") == "活" and str(getattr(a, "文", "")).strip():
+                文们.add(str(a.文))
+        if 加文 is not None and str(加文).strip():
+            文们.add(str(加文))
+        总 = sum(耗token(w) for w in 文们)
+        return 总 if 总 > 0 else 1.0
+
+    def 现权(self, 文):
+        """现权 = 本条 token ÷ 此刻可调取总量（0~1]；账变、事件补维，得数自己跟着变。"""
+        return 耗token(文) / self.可调token(加文=文)
+
     # ---------- 唯一写入口 ----------
-    def 入流(self, 文, 源="真人", 权=1.0, 维=None, 题=None, 极=1, 记=True):
-        """一条事件进账。权原样进，不做上下限截断。"""
+    耗token = staticmethod(耗token)
+    自动题 = staticmethod(自动题)
+
+    def 入流(self, 文, 源="真人", 权=None, 维=None, 题=None, 极=1, 记=True):
+        """一条事件进账。权显式给的原样进（不截断）；不给＝按当次可调取总量现算。
+
+        判据 DP：权是「调取 token 的百分比权限」= 本条 token ÷ 同时可调取的 token 总数。
+        同批（入流批量/并列式/对话轮）由调用方算好每条占比后传权；
+        单条没给权也不再写死 1：按账里此刻可调取的全部事件 token 现算（判据 DQ）。
+        """
         文 = str(文 or "")
         if not 文.strip():
             raise ValueError("入流文本不能为空")
+        权 = self.现权(文) if 权 is None else float(权)
         题k = str(题 or 自动题(文))
         签 = sha16(文 + "|" + 题k + "|" + str(int(极)) + "|" + str(源))
+        新维 = _规维(维)
         with self._锁:
-            if 签 in self.已见事件:      # 同一事件重复 = 调用：只记次数，不推拍、不加权
-                self.调用数[签] = self.调用数.get(签, 0) + 1
-                return {"文": 文, "题": 题k, "极": int(极), "源": str(源),
-                        "权": float(权), "维": 维, "时": int(time.time()),
-                        "拍": int(self.宿主.机.拍), "调用": True,
-                        "调用次数": self.调用数[签]}
+            if 签 in self.已见事件:
+                旧维 = self.已见维.get(签) or {}
+                # 判据 DR：同一句话带**新维**再进来＝追加要求，是新事件，不是重复调用。
+                # 只有维没变才是调用——第一次提出不会被固权，后来的要求都能加上去。
+                if all(abs(float(新维.get(k, 0.0)) - float(旧维.get(k, 0.0))) <= 0.0
+                       for k in set(新维) | set(旧维)):
+                    self.调用数[签] = self.调用数.get(签, 0) + 1
+                    return {"文": 文, "题": 题k, "极": int(极), "源": str(源),
+                            "权": float(权), "维": 维, "时": int(time.time()),
+                            "拍": int(self.宿主.机.拍), "调用": True,
+                            "调用次数": self.调用数[签]}
             self.已见事件.add(签)
+            self.已见维[签] = dict(新维)   # 记“上一次展开”，下次拿它比增量（不累加，免自我加码）
         行 = {"文": 文, "题": 题k, "极": int(极),
               "源": str(源), "权": float(权), "维": 维, "时": int(time.time())}
         with self._锁:
@@ -324,35 +377,55 @@ class 记忆账:
                 self._写快照()      # 快照的 日志行数/入流数 与已写入的行严格对齐
             return dict(行)
 
-    def 入流并列式(self, 文, 式子表, 源="助手", 权=1.0):
+    def 入流并列式(self, 文, 式子表, 源="助手", 权=None):
         """一轮凝练成一条并列式：多个子式同拍入流，互不吞并。
 
         `式子表` = [{"文":…, "题":…, "极":±1, "权":…, "维":{…}}, …]
         并列式不合成总分：每个子式各自进账，同拍表示"它们是同一轮里的并列项"。
+        判据 DP：同拍就是"同时可调取"的那一批——子式没给权时，权 = 该子 token / 本批 token 总和
+        （百分比权限，同批加起来=1）；显式给的权原样进。
         """
         式子 = list(式子表 or [])
         if not 式子:
             raise ValueError("并列式至少要有一个子式")
+        批总 = sum(耗token(str(子.get("文") or 文)) for 子 in 式子) or 1.0
         行们 = []
         for 子 in 式子:
             文k = str(子.get("文") or 文)
+            权k = 子.get("权", 权)
+            权k = (耗token(文k) / 批总) if 权k is None else float(权k)
             行们.append({"文": 文k, "题": str(子.get("题") or 自动题(文k)),
                          "极": int(子.get("极", 1) or 1), "源": str(子.get("源") or 源),
-                         "权": float(子.get("权", 权)), "维": 子.get("维"),
+                         "权": 权k, "维": 子.get("维"),
                          "时": int(time.time())})
         with self._锁:
-            r = self._一拍多(行们)
+            新行们 = []
             for 行 in 行们:
-                行["拍"] = r["拍"]
-                self._记索引(行)
-                self.已写行数 += 1
-                with open(self.日志, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
-            if self._该快照():
-                self._写快照()
-        return {"拍": r["拍"], "条数": len(行们), "式子": [x["文"] for x in 行们]}
+                签 = sha16(行["文"] + "|" + 行["题"] + "|" + str(int(行["极"])) + "|" + str(行["源"]))
+                if 签 in self.已见事件:      # 同一事件重复 = 调用：只记次数，不推拍、不加权
+                    self.调用数[签] = self.调用数.get(签, 0) + 1
+                    行["调用"] = True
+                    行["拍"] = int(self.宿主.机.拍)
+                    continue
+                self.已见事件.add(签)
+                行["调用"] = False
+                新行们.append(行)
+            if 新行们:
+                r = self._一拍多(新行们)
+                for 行 in 新行们:
+                    行["拍"] = r["拍"]
+                    self._记索引(行)
+                    self.已写行数 += 1
+                    with open(self.日志, "a", encoding="utf-8") as f:
+                        f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                if self._该快照():
+                    self._写快照()
+            else:
+                r = {"拍": int(self.宿主.机.拍)}
+        return {"拍": r["拍"], "条数": len(新行们), "式子": [x["文"] for x in 新行们],
+                "行": 行们}
 
-    def 入流外部(self, 文, 反馈, 权=1.0):
+    def 入流外部(self, 文, 反馈, 权=None):
         """外部模型的反馈并进同一份账（只留通路，不绑定具体模型）。
 
         `反馈` 可为 {维名: 值} 或稠密向量 [v0, v1, ...]。
@@ -361,12 +434,18 @@ class 记忆账:
         """
         return self.入流(文, 源="外部", 权=权, 维=_规维(反馈))
 
-    def 入流批量(self, 文表, 源="榜样", 权=1.0, 维=None):
-        """一次进多条（训练一片一拍一条），返回真正入账的条数。"""
+    def 入流批量(self, 文表, 源="榜样", 权=None, 维=None):
+        """一次进多条（训练一片一拍一条），返回真正入账的条数。
+
+        判据 DP：同一批＝同时可调取的那一批；没给权时每条权 = 该条 token / 本批 token 总和。
+        """
+        表 = list(文表 or [])
+        批总 = sum(耗token(w) for w in 表) or 1.0
         n = 0
-        for 文 in 文表 or []:
+        for w in 表:
             try:
-                self.入流(文, 源=源, 权=权, 维=维)
+                权k = 权 if 权 is not None else (耗token(w) / 批总)
+                self.入流(w, 源=源, 权=权k, 维=维)
                 n += 1
             except ValueError:
                 continue
@@ -407,6 +486,16 @@ class 记忆账:
             # 判据 CZ：被覆盖的不再算“现行”，读W 取现行的最后一条；被覆盖数照实出证。
             现行 = [a for a in 活 if str(getattr(a, "态", "活")) == "活"]
             末 = (现行 or 活)[-1] if (现行 or 活) else None
+            # 判据 DR：得数不是刻在事件上的常数——是此刻活着的那几条事件逐维相加的现算值。
+            # 第一次提出只占它展开的那几维；之后每次追加新要求，维进来，得数跟着涨。
+            合维 = {}
+            for a in 现行:
+                for k, v in (getattr(a, "维", None) or {}).items():
+                    try:
+                        合维[str(k)] = 合维.get(str(k), 0.0) + float(v or 0)
+                    except (TypeError, ValueError):
+                        continue
+            得数 = sum(abs(v) for v in 合维.values())
             # 位与权是两件事（职衔／职务）：
             #   权＝这份量在账上的份量，实时涨落；
             #   位＝DNA 链上的席位，只收“达到 1”的条目，同链按**上链时间**排（第一天 > 吃饭）。
@@ -445,6 +534,8 @@ class 记忆账:
                     break
         return {"文": 文, "sha16": sha16(文),
                 "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
+                "现权": round(self.现权(文), 6),
+                "得数": round(得数, 6), "展开维": len(合维),
                 "位": 位, "在上链": 在上链, "链上数": 链上数, "根权": round(根权, 6),
                 "维数": (sum(1 for v in ((getattr(末, "维", None) or {}) if 末 is not None else {}).values()
                            if float(v or 0) > 0)),

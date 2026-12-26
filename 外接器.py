@@ -23,8 +23,11 @@ if _BASE not in sys.path:
 MAX_TEXT = 20000
 
 
-def 注册(名, 调用, 描述="", 模态="文", 维=None, 开=False, 权=1.0):
-    """挂一个外接器：调用(请求, 配置) → 文字 或 {文,维,证据,产物}。"""
+def 注册(名, 调用, 描述="", 模态="文", 维=None, 开=False, 权=None):
+    """挂一个外接器：调用(请求, 配置) → 文字 或 {文,维,证据,产物}。
+
+    权不给（None）＝入流时按结果文本消耗的 token（字数）计（判据 DP）。
+    """
     名 = str(名 or "").strip()
     if not 名:
         raise ValueError("外接器必须有名字")
@@ -32,7 +35,7 @@ def 注册(名, 调用, 描述="", 模态="文", 维=None, 开=False, 权=1.0):
         raise ValueError("外接器 %s 的调用不可调用" % 名)
     清单[名] = {"名": 名, "调用": 调用, "描述": str(描述 or "")[:400],
               "模态": str(模态 or "文"), "维": [str(x)[:20] for x in (维 or [])],
-              "开": bool(开), "权": float(权)}
+              "开": bool(开), "权": (None if 权 is None else float(权))}
     return 清单[名]
 
 
@@ -118,7 +121,8 @@ def 调用入流(账, 名, 请求=None, 配置=None):
     if not r["文"]:
         return None, "空结果"
     d = 清单[str(名)]
-    权 = float((配置 or {}).get("权", d["权"]))
+    权 = (配置 or {}).get("权", d["权"])
+    权 = None if 权 is None else float(权)
     行 = 账.入流(r["文"], 源=d["名"], 权=权, 维=(r["维"] or None))
     return {"事件": 行, "结果": r}, ""
 

@@ -220,8 +220,11 @@ def _记账():
     return _账
 
 
-def _账入流(文表, 源="榜样", 权=1.0, 维=None):
-    """把一片事件的文本并进同一份账；账不可用时就地返回 0，不拖垮训练。"""
+def _账入流(文表, 源="榜样", 权=None, 维=None):
+    """把一片事件的文本并进同一份账；账不可用时就地返回 0，不拖垮训练。
+
+    权不给（None）就按各条文本消耗的 token（字数）计（判据 DP），不再一律 1.0。
+    """
     try:
         账 = _记账()
     except Exception:
@@ -286,7 +289,7 @@ def 抓取一轮(profiles=None, 账=None):
         for s in _切句(item.get("content")):
             句数 += 1
             try:
-                r = 账.入流(s, 源="实时", 权=1.0, 题="实时:" + title)
+                r = 账.入流(s, 源="实时", 题="实时:" + title)
                 if r.get("调用"):
                     调 += 1
                 else:
@@ -575,8 +578,20 @@ def 窗口并(窗口, 句表):
                 旧[文] = 项
 
 
-def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
-    """判据 CY：单聊新要求立即进同一份记忆账（事件流），不等工具/旧轮跑完。"""
+def _本轮token(账, 文本们):
+    """本轮同时可调取的 token 总数（实时、每次调用自己的额度，判据 DP）。
+
+    本轮进/出模型的全部文本 token（非空白字符数）之和——重复送进上下文也算 token，不去重。
+    """
+    n = sum(账.耗token(t) for t in (文本们 or []))
+    return n if n > 0 else 1.0
+
+
+def chat_ingest(text, 源="真人", 权=None, 维=None, 题=None):
+    """判据 CY：单聊新要求立即进同一份记忆账（事件流），不等工具/旧轮跑完。
+
+    权不给（None）就按文本消耗的 token（字数）计（判据 DP）。
+    """
     text = str(text or "").strip()
     if not text:
         return {"错误": "入流文本不能为空"}, 400
@@ -584,7 +599,8 @@ def chat_ingest(text, 源="真人", 权=1.0, 维=None, 题=None):
         账 = _记账()
         旧 = 账.读W(text)
         维k = 维 if isinstance(维, dict) and 维 else (旧.get("维表") or None)
-        行 = 账.入流(text, 源=str(源 or "真人"), 权=float(权), 维=维k, 题=题)
+        行 = 账.入流(text, 源=str(源 or "真人"),
+                    权=(None if 权 is None else float(权)), 维=维k, 题=题)
         w = 账.读W(text)
         w["本次入流"] = {"拍": 行.get("拍"), "权": 行.get("权"), "时": 行.get("时")}
         return {"入流": 行, "账": w, "拍": 行.get("拍"),
@@ -633,7 +649,7 @@ def _记忆提案(账, 名, 请求):
     目标 = str(请求 or "").split("|||")[0].strip()
     因 = _动到记忆(名, 请求)
     try:
-        账.入流("提案：%s %s" % (名, 目标), 源="提案", 权=1.0,
+        账.入流("提案：%s %s" % (名, 目标), 源="提案",
                 题="提案:工具:" + str(名))
     except Exception:
         pass
@@ -641,25 +657,32 @@ def _记忆提案(账, 名, 请求):
         return True, ""
     try:
         账.入流("法院否决：%s——记忆是根，只能生长不能改写" % 因,
-                源="法院", 权=1.0, 极=-1, 题="契约:记忆")
+                源="法院", 极=-1, 题="契约:记忆")
     except Exception:
         pass
     return False, "记忆是根，只能生长不能改写（%s）" % 因
 
 
-def _判词(账, 庭, 对象, 判, 依据="", 权=1.0, 冲突=None):
+def _判词(账, 庭, 对象, 判, 依据="", 权=None, 冲突=None, 待写=None):
     """判据 DM：一条判词 = 一个独立事件（不跨庭合并、不合成总分）。
 
     对应《数学骨架》J=(court,object,verdict,evidence,weight,conflicts,time,trace)：
     庭→源，对象/判→文，依据→文内，权→权，时间/留痕→入流自带的拍号与签名。
+    判据 DP：对话轮里先排进 `待写`，轮末按 本轮token 统一算占比权再落账。
     """
     文 = "判词[%s]：%s → %s" % (庭, 对象, 判)
     if 依据:
         文 += "｜依据：" + 依据
     if 冲突:
         文 += "｜冲突：" + 冲突
+    if 待写 is not None:
+        待写.append({"文": 文, "源": "法院:" + str(庭),
+                     "题": "判词:%s:%s" % (庭, 对象),
+                     "权": (None if 权 is None else float(权))})
+        return None
     try:
-        return 账.入流(文, 源="法院:" + str(庭), 权=float(权),
+        return 账.入流(文, 源="法院:" + str(庭),
+                      权=(None if 权 is None else float(权)),
                       题="判词:%s:%s" % (庭, 对象))
     except Exception:
         return None
@@ -679,30 +702,35 @@ def _执行闸(判词们):
     return True, ""
 
 
-def _多巴胺奖励(账, 题, 旧似, 新似, 有证):
+def _多巴胺奖励(账, 题, 旧似, 新似, 有证, 待写=None):
     """判据 DN：多巴胺只奖"误差消解 + 有外部证据"，不奖"自己说学会了"。
 
     r = Q×ΔE（《类多巴胺内驱公式包》里 α/β/γ 未定，故只取误差项，不编系数）；
     ΔE 不可测就 UNKNOWN、不打分，绝不当 0。同题无新证据 → Q=0 → r=0（不刷奖励）。
+    判据 DP：对话轮里先排进 `待写`，轮末按 本轮token 统一算占比权再落账。
     """
+    def _排(文, 维):
+        if 待写 is not None:
+            待写.append({"文": 文, "源": "多巴胺", "题": "奖励:" + str(题), "维": 维})
+            return
+        try:
+            账.入流(文, 源="多巴胺", 维=维, 题="奖励:" + str(题))
+        except Exception:
+            pass
+
     if 旧似 is None or 新似 is None:
         # UNKNOWN 也要入账：它是"这轮没法打分"的凭证，不是没发生。
         # 不入账就查不到为什么这轮没奖励，也没法在下一轮找回锚点。
-        try:
-            账.入流("奖励：UNKNOWN｜ΔE 不可测（缺前/后可比的同一题证据）",
-                    源="多巴胺", 权=1.0, 维={"Q": 0.0}, 题="奖励:" + str(题))
-        except Exception:
-            pass
+        _排("奖励：UNKNOWN｜ΔE 不可测（缺前/后可比的同一题证据）", {"Q": 0.0})
         return None, "ΔE 不可测（缺前/后同一题的可比证据）→ UNKNOWN，不打分"
     ΔE = float(新似) - float(旧似)
     Q = 1 if 有证 else 0
     r = Q * ΔE
-    try:
-        账.入流("奖励：r=%+.4f｜ΔE=%+.4f｜Q=%d" % (r, ΔE, Q), 源="多巴胺", 权=1.0,
-                维={"r": r, "ΔE": ΔE, "相似": float(新似), "Q": float(Q)},
-                题="奖励:" + str(题))
-    except Exception:
-        pass
+    if r == 0 and not 有证 and ΔE == 0:
+        # 同一答、无外部证据：这轮没有变化，不是事件（DF2：记忆接管轮不新增行）
+        return r, "同一答且无新证据：不落奖励事件"
+    _排("奖励：r=%+.4f｜ΔE=%+.4f｜Q=%d" % (r, ΔE, Q),
+        {"r": r, "ΔE": ΔE, "相似": float(新似), "Q": float(Q)})
     return r, ("" if Q else "无外部证据，Q=0：自己说学会了不算")
 
 
@@ -756,19 +784,19 @@ def chat_query(text, 临时材料=None, 窗口=None):
         联想 = []
         回忆 = []
         账状态 = {}
+        待写 = []                                    # 判据 DP：本轮入流先排队，轮末按 本轮token 统一算占比权再落账
+        本轮token = 0.0                              # 本轮同时可调取的 token 总数（实时）
+        旧维表 = {}
         if text.strip():
             try:
                 账 = _记账()
                 分解维, 分解源 = _先分解(text)
                 旧 = 账.读W(text.strip())
-                行 = 账.入流(text.strip(), 源="真人", 权=1.0,
-                             维=(分解维 or 旧.get("维表") or None))
-                题轮 = 行.get("题") or 题轮               # 判据 DE2：本轮训练样本的题
-                问W = 账.读W(text.strip())                     # 入流后读W：当场看到本拍共积
-                问W["本次入流"] = {"拍": 行["拍"], "权": 行["权"], "时": 行["时"]}
+                旧维表 = 旧.get("维表") or {}
+                题轮 = 账.自动题(text.strip())           # 同文同题（DE2：答要跟它同题）
                 联想 = 账.联想(text.strip(), top=2)
-                账状态 = 账.状态()
-                账状态.pop("日志", None)
+                待写.append({"文": text.strip(), "源": "真人", "题": 题轮,
+                             "维": (分解维 or 旧.get("维表") or None)})
             except Exception as e:
                 账 = None
                 问W = {"错误": "%s: %s" % (type(e).__name__, e)}
@@ -823,7 +851,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
                         ("现实", "准", "本轮可回证"),
                         ("显著性", "准", "与本轮目标相关"),
                 ):
-                    _判词(账, 庭, 目标, 判, 依据=因)
+                    _判词(账, 庭, 目标, 判, 依据=因, 待写=待写)
                     判词们.append((庭, 判, 因))
                 有否 = any(p == "否" for _, p, _ in 判词们)
                 有准 = any(p == "准" for _, p, _ in 判词们)
@@ -831,9 +859,10 @@ def chat_query(text, 临时材料=None, 窗口=None):
                     判 = "否" if (有否 or 删史) else "准"
                     因 = ("生死存废级：会删历史" if 删史 else
                          "跨庭判词相撞，维持否决" if 判 == "否" else "跨庭相撞，放行")
-                    _判词(账, "临时大法院", 目标, 判, 依据=因)
+                    _判词(账, "临时大法院", 目标, 判, 依据=因, 待写=待写)
                     判词们.append(("临时大法院", 判, 因))
-                _判词(账, "执行柱", 目标, "准", 依据="%s 类动作（无判词权）" % 工具令[0])
+                _判词(账, "执行柱", 目标, "准", 依据="%s 类动作（无判词权）" % 工具令[0],
+                      待写=待写)
             放行, 闸因 = _执行闸(判词们)
             if not 放行:
                 工具文 = "执行闸拦下：%s" % (闸因 or "没有判词")
@@ -848,10 +877,8 @@ def chat_query(text, 临时材料=None, 窗口=None):
                     if 结:
                         工具文 = str(结.get("文") or "")
                         for s in _切句(工具文):
-                            try:
-                                账.入流(s, 源=工具令[0], 权=1.0, 题="工具:" + 工具令[0])
-                            except Exception:
-                                continue
+                            待写.append({"文": s, "源": 工具令[0],
+                                         "题": "工具:" + 工具令[0]})
                 except Exception as e:
                     工具文 = "工具没跑成：%s" % e
         网页命中 = []
@@ -905,45 +932,33 @@ def chat_query(text, 临时材料=None, 窗口=None):
                     文 = str(item.get("content") or "").strip()
                     if not isinstance(维图, dict) or not 维图 or not 文:
                         continue
-                    r = 图账.入流(文[:2000], 源="真人", 权=1.0, 维=维图)
+                    # 判据 DP：图材料也按当次可调取总量现算权，不再写死 1.0
+                    r = 图账.入流(文[:2000], 源="真人", 维=维图)
                     图入流.append({"文件": str(item.get("title") or "")[:160],
                                    "维": dict(维图), "拍": r.get("拍"),
                                    "调用": bool(r.get("调用"))})
             except Exception:
-                图入流 = []
+                pass
         # 判据 CW：工具文本材料按句进同一份记忆账（事件流，源=实时），W 只是当前权态
         工具入流 = []
-        if 临时材料:
-            try:
-                工账 = _记账()
-                for item in 临时材料:
-                    if not isinstance(item, dict):
-                        continue
-                    if isinstance(item.get("维"), dict) and item.get("维"):
-                        continue                          # 图片材料已走 图入流
-                    title = str(item.get("title") or item.get("url") or "网页")
-                    文 = str(item.get("content") or "")
-                    if not 文.strip():
-                        continue
-                    新 = 调 = 0
-                    for s in _切句(文):
-                        try:
-                            r = 工账.入流(s, 源="实时", 权=1.0, 题="实时:" + title)
-                            if r.get("调用"):
-                                调 += 1
-                            else:
-                                新 += 1
-                        except Exception:
-                            continue
-                    if 新 or 调:
-                        工具入流.append({"文件": title[:160], "新入流": 新, "调用": 调})
-            except Exception:
-                工具入流 = []
+        if 临时材料 and 账:
+            for item in 临时材料:
+                if not isinstance(item, dict):
+                    continue
+                if isinstance(item.get("维"), dict) and item.get("维"):
+                    continue                              # 图片材料已走 图入流
+                title = str(item.get("title") or item.get("url") or "网页")
+                文 = str(item.get("content") or "")
+                if not 文.strip():
+                    continue
+                for s in _切句(文):
+                    待写.append({"文": s, "源": "实时", "题": "实时:" + title,
+                                 "工": title[:160]})
         命中 = [dict(h, 向量=(_余弦(text, h.get("句", "")) if text.strip() else 0.0),
                      语义=(_语义(text, h.get("句", "")) if text.strip() else None),
                      账=(账.读W(h.get("句", "")) if 账 else {}))
                 for h in 命中]
-        问维表 = (问W.get("维表") or {}) if isinstance(问W, dict) else {}
+        问维表 = dict(分解维 or 旧维表 or {})
         命中 = [dict(h, 维比=维比(问维表, ((h.get("账") or {}).get("维表") or {})))
                 for h in 命中]
         # 排序只用工作序（当轮谁主事）：分/词面/外部/激发/结果/向量。
@@ -974,11 +989,8 @@ def chat_query(text, 临时材料=None, 窗口=None):
         # 同文重复=调用不涨权（判据 CM），所以不会因为多问几次就虚涨。
         if 账:
             for h in 命中:
-                try:
-                    账.入流(h.get("句") or "", 源="榜样", 权=1.0,
-                            维=(h.get("分解维") or None))
-                except Exception:
-                    continue
+                待写.append({"文": h.get("句") or "", "源": "榜样",
+                             "维": (h.get("分解维") or None)})
         # 以问为 query 对命中候选做 attention 聚合，输出仍是向量（不塌标量）。
         组合, 组合权 = 组合维(
             问维表, [h.get("分解维") or (h.get("账") or {}).get("维表") or {} for h in 命中])
@@ -1014,15 +1026,13 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 答 = "并列待证：" + "｜".join(h["句"] for h in 命中)
                 动作.append({"说": "两边都像、彼此不像（歧义），不猜，先并列待证", "做": "并列待证"})
                 if 账:
-                    try:
-                        账.入流("疑案：%s｜对问 %s｜彼此 %s" % (
+                    待写.append({
+                        "文": "疑案：%s｜对问 %s｜彼此 %s" % (
                             text.strip(), 撞证.get("对问"), 撞证.get("彼此")),
-                            源="多巴胺", 权=1.0, 题="疑案:" + text.strip(),
-                            维={"对问A": float(撞证["对问"][0]),
-                                "对问B": float(撞证["对问"][1]),
-                                "彼此": float(撞证["彼此"])})
-                    except Exception:
-                        pass
+                        "源": "多巴胺", "题": "疑案:" + text.strip(),
+                        "维": {"对问A": float(撞证["对问"][0]),
+                               "对问B": float(撞证["对问"][1]),
+                               "彼此": float(撞证["彼此"])}})
             else:
                 答 = "；".join(h["句"] for h in 命中)
             答源 = "窗口" if 窗命中 else "检索"
@@ -1060,7 +1070,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 elif 记答:
                     新似 = _似(记答[0].get("维"))     # 同一答案：ΔE=0，不奖励也不扣
                 有证 = bool(工具文) or bool(网页命中) or bool(临时材料)
-                奖, 奖因 = _多巴胺奖励(账, text.strip(), 旧似, 新似, 有证)
+                奖, 奖因 = _多巴胺奖励(账, text.strip(), 旧似, 新似, 有证, 待写=待写)
             except Exception as e:
                 奖, 奖因 = None, "奖励算不出来：%s" % e
         # 判据 DG3：这一窗口自己说过的话也是实时权重——问句与答句一并在窗口态里，
@@ -1073,10 +1083,10 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 本轮.append({"文": 答, "维": dict(答维 or 组合 or {})})
             窗口并(窗口, 本轮)
         try:
-            式子 = [{"文": text.strip(), "权": 1.0, "极": 1, "题": 题轮,
+            式子 = [{"文": text.strip(), "极": 1, "题": 题轮,
                      "维": (分解维 or None)}]
             if 答源 in ("检索", "窗口") and 答 and 答 != "没学到相关的…":
-                式子.append({"文": 答, "权": 1.0, "极": 1, "题": 题答,
+                式子.append({"文": 答, "极": 1, "题": 题答,
                              "维": (答维 or None)})
             # 判据 DK：组合系数 α 也进账（不留在临时变量里），下一轮可回读当起点。
             if 组合权 and text.strip():
@@ -1084,11 +1094,76 @@ def chat_query(text, 临时材料=None, 窗口=None):
                        for i, x in enumerate(组合权) if isinstance(x, dict)}
                 if α维:
                     式子.append({"文": "组合α：" + text.strip(), "题": "组合α", "极": 1,
-                                 "权": 1.0, "维": α维})
+                                 "维": α维})
             if 式子[0]["文"] and 答源 != "记忆":
-                _记账().入流并列式(text.strip(), 式子, 源="助手")
+                for 子 in 式子:
+                    待写.append({"文": 子.get("文") or "", "源": "助手",
+                                 "题": 子.get("题"), "极": 子.get("极", 1),
+                                 "维": 子.get("维")})
         except Exception:
             pass
+        # 判据 DP：权＝本条消耗的 token ÷ 本轮同时可调取的 token 总数（实时、每次调用自己的额度）。
+        # 总数 = 本轮进/出模型的全部文本（问+材料+窗口+回忆+命中+网页+工具+答，去重）token 之和；
+        # 每条事件权 = 自己 token / 总数；1＝独占本轮全部 token 的那条。
+        问行 = None
+        if 待写 and 账:
+            try:
+                总数 = _本轮token(账, [
+                    *[it.get("文") for it in 待写],
+                    *[x.get("文") for x in 窗句],
+                    *[x.get("句") for x in 回忆],
+                    *[x.get("句") for x in 网页命中],
+                    工具文,
+                    *([答] if 答源 not in ("检索", "窗口") else [])])
+                本轮token = 总数
+                工计 = {}
+                批 = []
+                for it in 待写:
+                    文w = str(it.get("文") or "")
+                    if not 文w.strip():
+                        continue
+                    权w = it.get("权")
+                    if 权w is None:
+                        权w = 账.耗token(文w) / 总数
+                    批.append({"文": 文w, "源": it.get("源") or "真人", "权": 权w,
+                              "维": it.get("维"), "题": it.get("题"),
+                              "极": int(it.get("极", 1) or 1)})
+                # 同轮问答走一条并列式：同拍、互不吞并（DE2a），重复项只记调用（DF2）
+                r批 = 账.入流并列式(text.strip() or (批[0]["文"] if 批 else ""), 批,
+                                   源="助手") if 批 else {"行": []}
+                行们 = {str(x.get("文")): x for x in (r批.get("行") or [])}
+                for it in 待写:
+                    文w = str(it.get("文") or "")
+                    if not 文w.strip():
+                        continue
+                    行w = 行们.get(文w) or {}
+                    if (问行 is None and it.get("源") == "真人"
+                            and 文w == text.strip()):
+                        问行 = 行w
+                    if it.get("图") is not None:
+                        图入流.append({"文件": it["图"], "维": dict(it.get("维") or {}),
+                                      "拍": 行w.get("拍"), "调用": bool(行w.get("调用"))})
+                    if it.get("工") is not None:
+                        格 = 工计.setdefault(it["工"], [0, 0])
+                        格[1 if 行w.get("调用") else 0] += 1
+                for 名w, 格w in 工计.items():
+                    if 格w[0] or 格w[1]:
+                        工具入流.append({"文件": 名w, "新入流": 格w[0], "调用": 格w[1]})
+            except Exception:
+                pass
+        if text.strip() and 账:
+            try:
+                问W = 账.读W(text.strip())
+                if 问行 is not None:
+                    问W["本次入流"] = {"拍": 问行["拍"], "权": 问行["权"],
+                                       "时": 问行["时"]}
+            except Exception:
+                pass
+            try:
+                账状态 = 账.状态()
+                账状态.pop("日志", None)
+            except Exception:
+                pass
         return {"答": 答,
                 "命": 网页命中 + 命中,
                 "答源": 答源,
@@ -1109,6 +1184,7 @@ def chat_query(text, 临时材料=None, 窗口=None):
                 "片段出证说明": 片段说明,
                 "并列权维": {"记忆权": list(记忆权维序), "工作权": list(工作权维序)},
                 "账": 问W,
+                "本轮token": round(float(本轮token), 6),
                 "分解维": 分解维,
                 "分解源": 分解源,
                 "组合": {"维": 组合, "候选权": 组合权,

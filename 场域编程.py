@@ -558,7 +558,8 @@ class 场域编程会话:
             for item in 批:
                 try:
                     self.入账(str(item.get("文") or ""), 源=str(item.get("源") or "真"),
-                              权=float(item.get("权", 1.0)), 维=item.get("维"),
+                              权=(float(item["权"]) if item.get("权") is not None else None),
+                              维=item.get("维"),
                               题=item.get("题"), 极=int(item.get("极", 1)))
                 except Exception:
                     pass
