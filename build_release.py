@@ -79,6 +79,9 @@ for _p in sorted(HERE.glob("_验收_场域*.py")):
         SOURCE_FILES.append(_p.name)
 if "_验收_一键训练接口.py" not in SOURCE_FILES:
     SOURCE_FILES.append("_验收_一键训练接口.py")
+# 总线级实测（真起服务：默认关全扫／g 显式／投喂入账／许可正例）——不匹配 _验收_场域*.py，显式列入
+if "_验收_总线_全扫与分案.py" not in SOURCE_FILES:
+    SOURCE_FILES.append("_验收_总线_全扫与分案.py")
 TOP_README = f"""小模型 · 复合应用工作台 IDE + 独立 Agent + 后台中心 V8.2（{DATE}）
 ====================================================================
 
