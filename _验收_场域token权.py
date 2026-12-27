@@ -43,7 +43,7 @@ def main():
     try:
         jx = _载("记忆账dp", os.path.join(BASE, "记忆账.py"))
         判(hasattr(jx, "耗token") and jx.耗token("编程 是什么\n") == 5.0,
-           "DP0 耗token 可用：非空白字符数（token 计量）",
+           "DP0 耗token 可用：量的是非空白字符数（核 v0 真 token 未接，不冒充 token）",
            {"耗token": jx.耗token("编程 是什么\n")})
         src = open(os.path.join(BASE, "接口总线服务.py"), encoding="utf-8").read()
         判("权=1.0" not in src, "DP0 对话主路径不再写死 权=1.0", {"残留": src.count("权=1.0")})
@@ -110,10 +110,15 @@ def main():
         r3, code3 = bus.chat_query("写文件：产出/dp.txt|||令牌权测试", None, "窗T")
         行3 = _读行(日志)[前2:]
         法院 = [d for d in 行3 if str(d["源"]).startswith("法院:")]
-        判(code3 == 200 and len(法院) >= 6 and all(0 < d["权"] < 1 for d in 法院)
+        判(code3 == 200 and len(法院) >= 3 and all(0 < d["权"] < 1 for d in 法院)
            and len({round(d["权"], 8) for d in 法院}) > 1,
-           "DP6 七庭判词/工具/多巴胺/答的权都是占比（<1，按 token 排），没有写死 1.0",
+           "DP6 分案后的判词/工具/多巴胺/答的权都是占比（<1，按 token 排），没有写死 1.0",
            {"判词数": len(法院), "判词权": [round(d["权"], 4) for d in 法院[:3]]})
+
+        # DP8 口径照实说：返回里写明量的是字符数，不是核 v0 真 token
+        判("非空白字符数" in str(r1.get("token口径") or ""),
+           "DP8 token口径写明真 token 未接（不拿字符数冒充 token）",
+           {"token口径": r1.get("token口径")})
 
         # DP7：只留日志全量重放，W 逐键全等
         live = bus._记账()

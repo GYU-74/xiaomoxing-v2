@@ -56,7 +56,7 @@ def main():
 
         # DF1 第一次靠检索，并且答带维入账
         n0 = _行数(日志)
-        r1, c1 = m.chat_query(问)
+        r1, c1 = m.chat_query(问, 允许全扫=True)
         n1 = _行数(日志)
         行们 = [json.loads(x) for x in open(日志, encoding="utf-8") if x.strip()]
         答行 = [x for x in 行们 if x.get("文") == r1.get("答") and x.get("源") == "助手"]
@@ -70,7 +70,7 @@ def main():
         # 所以这一轮答源可以是「记忆」也可以是「审核」——但必须仍带着账里现行的同题答、且 0 次检索。
         计数["检索"] = 0
         n2 = _行数(日志)
-        r2, c2 = m.chat_query(问)
+        r2, c2 = m.chat_query(问, 允许全扫=True)
         n3 = _行数(日志)
         答1 = str(r1.get("答") or "")
         答2 = str(r2.get("答") or "")
@@ -91,7 +91,7 @@ def main():
         # 所以这里看「被覆盖了几条」，不拿「读W 最后一条的态」当整句的态。
         旧覆 = int(账.读W(r1.get("答")).get("被覆盖") or 0)
         计数["检索"] = 0
-        r3, c3 = m.chat_query(问)
+        r3, c3 = m.chat_query(问, 允许全扫=True)
         判(旧覆 >= 1 and r3.get("答源") in ("记忆", "审核") and 计数["检索"] == 0
            and "更强的答：这是新证据" in str(r3.get("答") or ""),
            "DF3 同题更强证据 → 旧答覆盖，下次换成新的（记忆会更新）",
@@ -99,7 +99,7 @@ def main():
 
         # DF4 没有同题记忆时不假装：新问仍走检索
         计数["检索"] = 0
-        r4, _c = m.chat_query("一个从来没问过的问题在雪山上")
+        r4, _c = m.chat_query("一个从来没问过的问题在雪山上", 允许全扫=True)
         判(r4.get("答源") in ("检索", "空") and r4.get("记忆接管") is False
            and 计数["检索"] == 1,
            "DF4 无记忆不假装：新问照旧检索一次",

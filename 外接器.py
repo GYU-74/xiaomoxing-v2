@@ -14,6 +14,7 @@
 import json
 import os
 import sys
+import tempfile
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 if _BASE not in sys.path:
@@ -196,6 +197,25 @@ def _读文件(请求, cfg):
     return {"文": 文, "证据": [p], "产物": p}
 
 
+def _原子写(p, 文):
+    """先写临时件再换名：写一半断了不留残稿（半写入补偿，判据 DW2）。
+
+    同目录建临时件再 os.replace——替换是原子的，不会出现「半个文件」被人读到。
+    """
+    目录 = os.path.dirname(os.path.abspath(p)) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".写_", dir=目录)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(文)
+        os.replace(tmp, p)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _写文件(请求, cfg):
     """写文件：请求为 '路径|||内容' 或 {路径, 内容}；相对路径以配置的目录为根。"""
     if isinstance(请求, dict):
@@ -209,8 +229,7 @@ def _写文件(请求, cfg):
     p = 路径 if os.path.isabs(路径) else os.path.join(str(cfg.get("目录") or "."), 路径)
     try:
         os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(文)
+        _原子写(p, 文)
     except Exception as e:
         return {"文": "写文件失败：%s" % e, "证据": [p]}
     return {"文": "已写入 %s（%d 字）" % (p, len(文)), "证据": [p], "产物": p}
@@ -270,8 +289,7 @@ def _改代码(请求, cfg):
     if not 处:
         return {"文": "没找到要改的那段，未改动：%s" % p, "证据": [p]}
     try:
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(原文.replace(旧, 新))
+        _原子写(p, 原文.replace(旧, 新))
     except Exception as e:
         return {"文": "写回失败：%s" % e, "证据": [p]}
     return {"文": "已改 %s：替换 %d 处" % (p, 处), "证据": [p], "产物": p}

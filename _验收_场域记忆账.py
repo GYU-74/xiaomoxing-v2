@@ -215,7 +215,7 @@ def 总线部分():
     try:
         m = _载("bus_cf", os.path.join(BASE, "接口总线服务.py"))
         m.reload_manifest()
-        r, code = m.chat_query("编程是什么")
+        r, code = m.chat_query("编程是什么", 允许全扫=True)
         判(code == 200 and r.get("知识命中"), "CF7 对话仍可用", {"code": code})
         判(r.get("账", {}).get("sha16") == _载("记忆账", os.path.join(BASE, "记忆账.py"))
            .sha16("编程是什么") and r["账"].get("本次入流", {}).get("拍", 0) > 0,

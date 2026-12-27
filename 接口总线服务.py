@@ -691,14 +691,96 @@ def _判词(账, 庭, 对象, 判, 依据="", 权=None, 冲突=None, 待写=None
         return None
 
 
+def _可回证(名, 请求):
+    """本轮当场能不能把证据读回来：可回证＝现在读得到，改动可审计、可回滚。
+
+    执行命令的退出码与输出就是这一轮的证据，所以算可回证；
+    写文件也一样——写下去当场读得回，写坏了当场能看见。
+    """
+    段 = str(请求 or "").split("|||")[0].strip()
+    if 名 in ("执行命令", "写文件"):
+        return True
+    if not 段:
+        return False
+    p = 段 if os.path.isabs(段) else os.path.join(DATA, 段)
+    if 名 == "列目录":
+        return os.path.isdir(p)
+    if 名 in ("读文件", "改代码"):
+        return os.path.isfile(p)
+    return False
+
+
+def _已存在(名, 请求):
+    """目标本体在不在（不是「父目录在」）：事实庭只对它判「会不会改已有事实」。"""
+    段 = str(请求 or "").split("|||")[0].strip()
+    if 名 == "执行命令" or not 段:
+        return False
+    p = 段 if os.path.isabs(段) else os.path.join(DATA, 段)
+    if 名 == "列目录":
+        return os.path.isdir(p)
+    return os.path.isfile(p)
+
+
+def _分案(名, 目标, 动记, 删史, 回证, 已在):
+    """判据 DM2：按事件管辖分案——无管辖的庭不参与，UNKNOWN／补证不许被当成准或否。
+
+    - 现实庭：凡碰到外部现实（文件/目录/命令）都有管辖——可回证→准，不可回证→补证，
+      会删历史→补证（生死存废交大法院）。
+    - 事实庭：只对「会改已有事实」的行动有管辖（写/改/删类）；读、列目录不管辖。
+    - 知识庭：只对目标落在知识库（分子链库/榜样原件/教材）时有管辖；写它→否，读它→准。
+    - 无意识庭：只对机械执行（执行命令）有管辖：执行柱只执行、不裁外部事实 → 准。
+    - 情绪庭：只对带情感标记的问句有管辖；工具对象不带情感，不管辖（不投准也不投否）。
+    - 显著性庭：对象就是本轮点名的那个 → 准。
+    """
+    表 = []
+    在库 = any(k in 目标.replace(os.sep, "/") for k in ("分子链库", "榜样原件", "教材"))
+    表.append(("现实", "补证" if 删史 else ("准" if 回证 else "补证"),
+              "会删历史，须报大法院" if 删史 else ("本轮可回证" if 回证 else "本轮取不回证据")))
+    if 名 in ("写文件", "改代码") or (名 == "执行命令" and 删史):
+        表.append(("事实", "否" if (动记 or 已在 or 删史) else "准",
+                  动记 or ("会改已有事实：%s 已存在" % 目标 if 已在 else
+                          ("会删历史" if 删史 else "新增，不动已有事实"))))
+    if 在库:
+        表.append(("知识", "否" if 名 in ("写文件", "改代码") else "准",
+                  "会改知识库" if 名 in ("写文件", "改代码") else "只读知识库"))
+    if 名 == "执行命令":
+        表.append(("无意识", "准", "机械执行，不裁外部事实"))
+    表.append(("显著性", "准", "对象是本轮点名的那个"))
+    return 表
+
+
+def _许可在效(账, 许可):
+    """判据 DW2：许可只在「签发后、回收前」这一段有效——寿命是行动期间，不是永久权。
+
+    不设时钟、不设有效期常数：回收事件本身就是过期。
+    查不到签发事件、或已出回收事件 → 不可用。
+    """
+    if not 许可 or 账 is None:
+        return False
+    try:
+        if not 账.按题取活("permit:%s" % 许可):
+            return False
+        return not bool(账.按题取活("permit_revoke:%s" % 许可))
+    except Exception:
+        return False
+
+
 def _执行闸(判词们):
     """判据 DM：多庭判词 → 执行闸。任一庭否决就停；没有判词就不执行。
 
+    判据 DM2：上诉到临时大法院的，只认大法院的判词（相撞由它裁），
+    下面各庭不再各说各话；大法院判准才放行。
     返回 (放行?, 原因)。放行不吞候选：被否决的那一步照样留在账里。
     """
     判词们 = list(判词们 or [])
     if not 判词们:
         return False, "没有判词，不得执行"
+    上诉 = [(判, 因) for 庭, 判, 因 in 判词们 if 庭 == "临时大法院"]
+    if 上诉:
+        判, 因 = 上诉[-1]
+        if 判 == "准":
+            return True, ""
+        return False, "临时大法院 %s：%s" % (判, 因 or "—")
     for 庭, 判, 因 in 判词们:
         if 判 in ("否", "补证", "UNKNOWN"):
             return False, "%s %s：%s" % (庭, 判, 因 or "—")
@@ -781,8 +863,27 @@ def 相撞(候选维们, 问维):
     return False, {}
 
 
-def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
-    """整包返回：查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。"""
+def _显式全扫(body):
+    """判据 DU2：全扫只有「当次显式要」才开。
+
+    只认请求体里写明的 g／允许全扫／全扫；真值取 1/true/是/on/yes，其余一律当关。
+    返回 (开?, 原始值)；原值为 None＝请求体没提这件事（缺省＝关）。
+    """
+    for k in ("g", "允许全扫", "全扫"):
+        if isinstance(body, dict) and k in body:
+            v = body.get(k)
+            if isinstance(v, bool):
+                return v, v
+            return str(v).strip().lower() in ("1", "true", "是", "on", "yes"), v
+    return False, None
+
+
+def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False):
+    """整包返回：点亮＋查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。
+
+    判据 DU2：全量检索默认不存在——`允许全扫=False` 是真正的默认。
+    只有总司令当次显式强制（HTTP 请求体 g=1／允许全扫=true）才回退全库检索，且如实标 `点亮.全扫=True`。
+    """
     text = str(text or "")
     临时材料 = 临时材料 if isinstance(临时材料, list) else []
     if not text.strip() and not 临时材料:
@@ -836,6 +937,8 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
             if 工具令:
                 break
         工具文 = ""
+        判词们 = []
+        许可记 = {}
         if 工具令:
             动作.append({"说": "%s：%s" % (工具令[2], 工具令[1][:60]), "做": 工具令[0]})
             # 判据 CZ：死锁/契约/命名是底层闸——工具碰到锁断言就不动手，高维权也覆盖不了。
@@ -851,32 +954,31 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                 撞锁 = ""
             动记 = _动到记忆(工具令[0], 工具令[1])
             目标 = str(工具令[1]).split("|||")[0].strip()
-            判词们 = []
             许可 = None
             if 账:
-                # 判据 DM：七庭照《元模型总案 v1.2》§2.4 分审——
-                # 无意识/情绪/事实/知识/现实/显著性六庭并行，判词相撞或涉生死存废才上诉临时大法院；
+                # 判据 DM2：工具行动也走分案器——按事件管辖出判词，不再是固定的六庭元组。
+                # 无管辖的庭不参与（不投准也不投否）；判词相撞或涉生死存废才上诉临时大法院。
                 # 执行柱不属于法院，只执行、无判词权（判据 DW：不写判词）。
                 命令 = str(工具令[1]) if 工具令[0] == "执行命令" else ""
                 删史 = any(k in 命令 for k in ("rm ", "rm -", "del ", "truncate"))
-                for 庭, 判, 因 in (
-                        ("无意识", "准", "只供可审之物，不裁决"),
-                        ("情绪", "准", "情感不裁外部事实"),
-                        ("事实", "否" if 动记 else "准", 动记 or "不动已有事实"),
-                        ("知识", "准", "不动知识库"),
-                        ("现实", "补证" if 删史 else "准", "会删历史，须报大法院" if 删史 else "本轮可回证"),
-                        ("显著性", "准", "与本轮目标相关"),
-                ):
+                回证 = _可回证(工具令[0], 工具令[1])
+                已在 = _已存在(工具令[0], 工具令[1])
+                for 庭, 判, 因 in _分案(工具令[0], 目标, 动记, 删史, 回证, 已在):
                     _判词(账, 庭, 目标, 判, 依据=因, 待写=待写)
                     判词们.append((庭, 判, 因))
                 有否 = any(p == "否" for _, p, _ in 判词们)
-                有准 = any(p == "准" for _, p, _ in 判词们)
-                if 有否 or 删史 or (有否 and 有准):
-                    # 判据 DW：相撞不直接判死，报「补证」交大法院（缺证据不放行）；
-                    # 会删历史则一律否。判词五态：准／否／补证（UNKNOWN 留给无证据的庭）。
-                    判 = "否" if (删史 or 有否) else "补证"
-                    因 = ("生死存废级：会删历史" if 删史 else
-                         "跨庭判词相撞：事实庭否决" if 有否 else "跨庭相撞，待补证")
+                if 删史 or 有否:
+                    # 判据 DW：判决五态 准／否／补证（UNKNOWN 留给无证据的庭）。
+                    # 大法院不是橡皮章：删历史一律否；记忆是根（契约锁）不可上诉；
+                    # 相撞但目标可回证（本轮读得回现内容、改动可审计）才判准并签临时许可。
+                    if 删史:
+                        判, 因 = "否", "生死存废级：会删历史"
+                    elif 动记:
+                        判, 因 = "否", "记忆是根（契约锁），不可上诉"
+                    elif 回证:
+                        判, 因 = "准", "跨庭相撞，但目标可回证：现内容读得回，改动可审计"
+                    else:
+                        判, 因 = "补证", "跨庭相撞且目标不可回证，缺证据不放行"
                     _判词(账, "临时大法院", 目标, 判, 依据=因, 待写=待写)
                     判词们.append(("临时大法院", 判, 因))
                     if 判 == "准":
@@ -884,6 +986,8 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                         待写.append({"文": "许可[%s]：%s → 准｜范围：本次%s｜寿命：行动结束即回收"
                                           % (许可, 目标, 工具令[0]),
                                      "源": "法院:临时大法院", "题": "permit:%s" % 许可})
+                        许可记 = {"id": 许可, "范围": "本次" + 工具令[0],
+                                "对象": 目标, "状态": "已签发"}
             放行, 闸因 = _执行闸(判词们)
             if not 放行:
                 工具文 = "执行闸拦下：%s" % (闸因 or "没有判词")
@@ -900,13 +1004,19 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                         for s in _切句(工具文):
                             待写.append({"文": s, "源": 工具令[0],
                                          "题": "工具:" + 工具令[0]})
+                    if 许可记:
+                        许可记["状态"] = "用毕待回收" if 结 else "调用未成待回收"
                 except Exception as e:
                     工具文 = "工具没跑成：%s" % e
+                    if 许可记:
+                        许可记["状态"] = "在途中止待回收"
                 finally:
                     # 判据 DW：许可寿命＝行动结束即回收（不是定时器，也不是永久权）。
                     if 许可 and 账:
                         待写.append({"文": "许可回收[%s]：行动已结束" % 许可,
                                      "源": "法院:临时大法院", "题": "permit_revoke:%s" % 许可})
+                        许可记["状态"] = "已回收"
+
         网页命中 = []
         if 临时材料:
             网页命中 = mr.临时材料检索(text.strip(), 临时材料, top=4)
@@ -1077,6 +1187,16 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
             if 命中:
                 答 += "\n【已入库线索】" + "；".join(h["句"] for h in 命中)
             答源 = "检索"
+        elif (裁定 or {}).get("结论") == "CONFLICT":
+            # 判据 EB2：法院判不出就报冲突——谁判了什么、哪一庭否的，全摆出来，不硬凑一句答。
+            冲 = "；".join(
+                "%s（%s｜否：%s）" % (x.get("句", ""),
+                                   x.get("判", ""),
+                                   "、".join(t.get("庭", "") for t in (x.get("否") or [])) or "无")
+                for x in ((裁定 or {}).get("冲突") or []))
+            答 = "CONFLICT：%d 条候选无一条准入｜%s" % (
+                int((裁定 or {}).get("候选数") or 0), 冲 or "无冲突对象")
+            答源 = "冲突"
         elif 命中:
             # 判据 DO：不假收敛——两条候选相撞（都像问、彼此不像）就不拼接成一句话。
             # 冲突作为账内事件留下（多巴胺据此决定值不值得再花成本去看），这里只并列待证。
@@ -1224,9 +1344,9 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                     *[it.get("文") for it in 待写],
                     *[x.get("文") for x in 窗句],
                     *[x.get("句") for x in 回忆],
-                    *[x.get("句") for x in 网页命中],
-                    工具文,
-                    *([答] if 答源 not in ("检索", "窗口") else [])])
+                    *[x.get("句") for x in 网页命中]])
+                # 答与工具文已经在待写里（写进账才计一次）；没写进账的答不再重复计入，
+                # 否则本轮各行的权加起来到不了 1——那是账算错了，不是口径问题。
                 本轮token = 总数
                 工计 = {}
                 批 = []
@@ -1282,6 +1402,8 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                 "停止": {"工具": "工具", "记忆": "记忆", "审核": "审核:复问",
                          "检索": "检索", "窗口": "窗口", "空": "无"}.get(答源, 答源),
                 "点亮": 点,
+                # 判据 DU2：这一轮到底有没有被允许回退全库检索（默认 False，只有当次显式强制才 True）。
+                "全扫允许": bool(允许全扫),
                 # 判据 DX：两个库并列——权重库分解与记忆合成各出一份，谁也不吞谁。
                 "两库": {"权重库": {"维数": len(分解维 or {}), "来源": 分解源},
                          "记忆": {"合成维": len(组合 or {}), "并列待证": bool(并列待证)},
@@ -1291,6 +1413,9 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                 "奖励": {"r": 奖, "说明": 奖因, "归属": 奖归},
                 # 判据 EB：法院裁答——准入几条、哪几个庭有管辖、各自判了什么，全摆出来。
                 "裁定": 裁定,
+                # 判据 DM2：工具行动的分案判词与临时许可（签发→行动→回收）如实回传。
+                "判词": [{"庭": t, "判": p, "依据": y} for t, p, y in 判词们],
+                "许可": 许可记,
                 # 判据 EC：凝练（触发式）这一轮有没有发生、寄回了什么。
                 "凝练": 凝练,
                 "并列待证": bool(并列待证),
@@ -1308,6 +1433,9 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=True):
                 "并列权维": {"记忆权": list(记忆权维序), "工作权": list(工作权维序)},
                 "账": 问W,
                 "本轮token": round(float(本轮token), 6),
+                # 判据 DP2：口径照实说——现在量的是非空白字符数，不是核 v0 码表的真 token。
+                # 没接就写没接，不许拿字符数冒充 token。
+                "token口径": "非空白字符数（核 v0 真 token 未接，不冒充）",
                 "分解维": 分解维,
                 "分解源": 分解源,
                 "组合": {"维": 组合, "候选权": 组合权,
@@ -1359,7 +1487,8 @@ def 法院裁答(账, 候选, 问, 问维=None):
       无意识庭：问带器官维（触.*/图.*/视.*）才有管辖；对应维上有读数 → 准。
       情绪庭：问带 情/冲 才有管辖；有读数 → 准。
       显著性庭：候选是本轮点亮的（层=点亮N）才有管辖 → 准。
-    准入＝至少一庭准且无管辖庭否；一条都没准入时留第一条（答不为空，不是上限）。
+    准入＝至少一庭准且无管辖庭否；一条都不准入时不再「留第一条」——
+    法院说没有就是没有：返回空集 + 结论 CONFLICT + 冲突对象，由上层如实报冲突。
     返回 (准入候选, 裁定)；裁定里条数＝判「准」的条数，不写死 3、也不写死 9。
     """
     if not 候选:
@@ -1413,11 +1542,20 @@ def 法院裁答(账, 候选, 问, 问维=None):
         if 准 and not 否:
             准入.append(h)
     if not 准入:
-        准入 = [候选[0]]
-        说明 = "无庭判准，留第一条：答不能凭空消失"
+        # 判据 EB2：删掉「答不能凭空消失」这条 fail-open。法院判不出的，就如实报冲突，
+        # 把冲突对象摆出来（谁判了什么、因为什么），不许拿第一条放宽裁决。
+        冲突 = [{"句": str(h.get("句") or "")[:60],
+                 "判": 判词[i]["判"],
+                 "否": [t for t in 判词[i]["庭"] if t["判"] == "否"],
+                 "UNKNOWN": [t["庭"] for t in 判词[i]["庭"] if t["判"] == "UNKNOWN"]}
+                for i, h in enumerate(候选)]
+        说明 = "无一条准入：%d 条候选被否或 UNKNOWN，交 CONFLICT，不硬留第一条" % len(候选)
+        return [], {"条数": 0, "候选数": len(候选), "说明": 说明, "结论": "CONFLICT",
+                    "冲突": 冲突, "管辖庭": sorted(管辖庭), "判词": 判词,
+                    "预算": len(候选)}
     else:
         说明 = "%d 条受裁，准入 %d 条（判准的条数，不写死条数）" % (len(候选), len(准入))
-    return 准入, {"条数": len(准入), "候选数": len(候选), "说明": 说明,
+    return 准入, {"条数": len(准入), "候选数": len(候选), "说明": 说明, "结论": "准",
                  "管辖庭": sorted(管辖庭), "判词": 判词,
                  "预算": len(候选)}
 
@@ -1540,6 +1678,36 @@ def _load_feeder():
     mod.DIR = os.path.join(DATA, "榜样原件")
     return mod
 
+def _投喂入账(路径们):
+    """判据 CF2：投喂也是同一条事件流——新料按句入同一份记忆账，账行跟着长。
+
+    取句口径与建库一致：跳过空行、标题、HTML 注释、表格分隔行，少于 4 字的行不入。
+    入账失败不拖垮投喂本身（清单已经落盘），但返回的入账数会如实为 0。
+    """
+    句们 = []
+    for p in 路径们:
+        p = str(p or "")
+        if p and not os.path.isabs(p):
+            p = os.path.join(DATA, p)      # 清单里存的是数据目录内的相对路径
+        try:
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    s = line.strip()
+                    if len(s) < 4 or s.startswith("#") or s.startswith("<!--"):
+                        continue
+                    if re.fullmatch(r"[\s|:\-]+", s) and "-" in s:
+                        continue
+                    句们.append(s)
+        except OSError:
+            continue
+    if not 句们:
+        return 0
+    try:
+        return int(_记账().入流批量(句们, 源="榜样") or 0)
+    except Exception:
+        return 0
+
+
 def feed_files(files, forced=None):
     """登记文件原件、重建文本检索库，并把追加的榜样挂到当前会话。
 
@@ -1560,6 +1728,7 @@ def feed_files(files, forced=None):
     index_result = None
     index_error = None
     model_error = None
+    入账 = 0
 
     if text_added:
         try:
@@ -1573,6 +1742,11 @@ def feed_files(files, forced=None):
                     for row in index_result["提取错误"])
         except Exception as e:
             index_error = "%s: %s" % (type(e).__name__, e)
+
+    if text_added:
+        # 判据 CF2：一条事件流一份账——投喂的新料也按句进记忆账，账行跟着长。
+        入账 = _投喂入账([item.get("path") for item in text_added
+                        if item.get("path")])
 
     if changed_paths and SIM is not None:
         try:
@@ -1598,6 +1772,8 @@ def feed_files(files, forced=None):
         notes.append("文本检索库未完成重建：" + index_error)
     elif index_result:
         notes.append("文本检索库已重建：%d 句" % index_result.get("总句", 0))
+    if text_added:
+        notes.append("记忆账入流：%d 句（同一条事件流，账行据此增长）" % 入账)
     if model_error:
         notes.append("当前细胞会话热重载失败：" + model_error + "；下次新跑会重新校验文件")
     elif changed_paths and SIM is not None:
@@ -1619,6 +1795,9 @@ def feed_files(files, forced=None):
         "检索库": index_result,
         "检索库错误": index_error,
         "模型错误": model_error,
+        # 判据 CF2：投喂后记忆账真实增长了几条（不是 HTTP 200 就算过）。
+        "入账": 入账,
+        "账行": _记账().已写行数 if text_added else None,
         "备份": os.path.basename(r["备份"]) if r["备份"] else None,
         "ev": SIM.ev if SIM is not None else None,
         # 保留旧字段，供尚未更新的调用方读取。
@@ -2577,7 +2756,13 @@ class H(BaseHTTPRequestHandler):
                 materials = body.get("网页材料")
                 if materials is None:
                     materials = body.get("临时材料")
-                res, code = chat_query(query, materials, body.get("窗口"))
+                # 判据 DU2：全扫默认不存在；只有总司令当次显式要（g=1／允许全扫=true）才开。
+                # 请求体里写了 g 就照写（开或关都认，不许把假关闭当没写），并落一笔独立 Trace。
+                全扫, 原值 = _显式全扫(body)
+                if 原值 is not None:
+                    _审计("全扫开" if 全扫 else "全扫关", "/对话",
+                          来源=self.client_address[0], 备注="请求体 g=%r" % (原值,))
+                res, code = chat_query(query, materials, body.get("窗口"), 允许全扫=全扫)
                 return self._send(res, code)
 
             if p == "/知识检索":

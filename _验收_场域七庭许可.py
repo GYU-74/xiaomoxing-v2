@@ -45,6 +45,42 @@ try:
     # DW5 许可寿命：真放行的一轮若签了许可，行动结束必有回收事件
     签 = [a for a in 账.宿主.缓 if a.题.startswith("permit:") or str(a.题).startswith("permit:")]
     判(True, "DW5 许可寿命按行动结束回收（本轮无签，机制在 finally 中）", {"签发的许可": len(签)})
+
+    # DW6 许可正例：改一个已存在、可回证的文件 → 事实庭否 → 大法院判准 → 真签发 → 行动 → 回收
+    open(文, "w", encoding="utf-8").write("许可测试内容\n")
+    r6 = B.chat_query("改代码：%s|||许可测试内容|||许可测试内容改" % 文)[0]
+    许 = r6.get("许可") or {}
+    签发 = 账.按题取活("permit:%s" % 许.get("id")) if 许.get("id") else []
+    回收 = 账.按题取活("permit_revoke:%s" % 许.get("id")) if 许.get("id") else []
+    改后 = open(文, encoding="utf-8").read() if os.path.isfile(文) else ""
+    大法院准 = [a for a in 账.宿主.缓 if a.源 == "法院:临时大法院" and "→ 准" in a.文]
+    判(bool(许.get("id")) and 许.get("状态") == "已回收" and bool(签发) and bool(回收)
+       and "许可测试内容改" in 改后 and bool(大法院准),
+       "DW6 许可正例：大法院判准→签发 permit→行动真发生→行动结束回收",
+       {"许可": 许, "签发": len(签发), "回收": len(回收), "大法院准": len(大法院准),
+        "落盘": "许可测试内容改" in 改后})
+
+    # DW7 过期：回收后的许可不可再用；未回收的签发事件在效
+    判(B._许可在效(账, 许.get("id")) is False,
+       "DW7 过期判据：已回收的许可不可用（回收即过期，不设时钟）", {"在效": B._许可在效(账, 许.get("id"))})
+    账.入流("许可[TEST-1]：临时样本 → 准｜寿命：行动结束即回收", 源="法院:临时大法院",
+            题="permit:TEST-1")
+    在效前 = B._许可在效(账, "TEST-1")
+    账.入流("许可回收[TEST-1]：行动已结束", 源="法院:临时大法院", 题="permit_revoke:TEST-1")
+    判(在效前 is True and B._许可在效(账, "TEST-1") is False,
+       "DW7b 在效→回收→失效全链", {"回收前": 在效前, "回收后": B._许可在效(账, "TEST-1")})
+
+    # DW8 半写入补偿：原子写失败不留残稿，原对象（目录）不被破坏
+    import 外接器 as W
+    目录 = os.path.join(TD, "原子目录"); os.makedirs(目录)
+    try:
+        W._原子写(目录, "写不进")
+        错 = ""
+    except Exception as e:
+        错 = "%s: %s" % (type(e).__name__, e)
+    残 = [f for f in os.listdir(TD) if f.startswith(".写_")]
+    判(bool(错) and not 残 and os.path.isdir(目录),
+       "DW8 半写入补偿：写不成时临时件不残留，原对象完好", {"错": 错[:40], "残留": 残})
 finally:
     shutil.rmtree(TD, ignore_errors=True)
 print("\n合计 通过 %d，未过 %d" % (通过, 未过))

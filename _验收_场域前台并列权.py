@@ -32,7 +32,8 @@ def main():
     spec.loader.exec_module(m)
     记 = ("证据", "情境", "经验", "工作", "锚")
     工 = ("词面", "外部", "激发", "结果")
-    r, code = m.chat_query("编程是什么")
+    # 这套验的是并列权呈现，不是全扫口径：显式允许回退，才有语料命中可看。
+    r, code = m.chat_query("编程是什么", 允许全扫=True)
     命 = r.get("命") or []
     判(code == 200 and 命, "CE0 对话仍返回命中", {"code": code, "命数": len(命)})
     判(all(set((h.get("并列权") or {}).get("记忆权") or {}) == set(记) for h in 命),

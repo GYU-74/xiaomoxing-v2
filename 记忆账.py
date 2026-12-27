@@ -106,6 +106,12 @@ class 记忆账:
         # 没被踩的边按 学习率/上限 折现（用一式已有常数，零新常数）——梦写的一笔没人跟踩就淡掉。
         self.踩拍 = {}
         self.含 = {}
+        # 判据 DU2：点亮只许碰倒排，不许每次遍历全部活断言。
+        # 分子→对键由 `含` 建；这里补两张反向视图：对键→文、文→断言（缓只追加，按尾增量补）。
+        # 都是视图：丢了按日志重放重建，不是另一份账，不写盘。
+        self.对2文 = {}
+        self.文断 = {}
+        self._文断尾 = 0
         # 事件签名去重：反复说同一句话只是“调用”，不算新事件，不该涨权。
         # 签名 = 文|题|极|源（带源：榜样说的与真人说的算两个事件）。
         self.已见事件 = set()
@@ -302,6 +308,7 @@ class 记忆账:
             self.踩拍[k] = 踩
             for m in str(k).split("|"):
                 self.含.setdefault(m, set()).add(k)
+            self.对2文.setdefault(k, set()).add(文)      # 判据 DU2：对键→文（点亮取种子用）
         if 旧 is None:
             self.索引[文] = {"次数": 1, "拍": int(行.get("拍") or 0),
                              "时": int(行.get("时") or 0),
@@ -602,6 +609,12 @@ class 记忆账:
                 "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
                 "现权": round(self.现权(文), 6),
                 "得数": round(得数, 6), "展开维": len(合维),
+                # 判据 DR2：两路读数分字段摆出来，不合成一个总分——
+                # dim_abs_sum＝逐维相加取绝对值和（现口径）；dim_union_count＝并进来的维数。
+                # 主口径要由法院裁，本账不自己裁：未裁时主口径一律 UNKNOWN，不许拿一个数冒充。
+                "dim_abs_sum": round(得数, 6), "dim_union_count": len(合维),
+                "dr_primary": "UNKNOWN",
+                "dr_说明": "主口径未裁：dim_abs_sum 与 dim_union_count 并列，不合成总分",
                 "并列式": 并列式, "并列数": len(并列式), "共判1": 共判1,
                 "位": 位, "在上链": 在上链, "链上数": 链上数, "根权": round(根权, 6),
                 "维数": (sum(1 for v in ((getattr(末, "维", None) or {}) if 末 is not None else {}).values()
@@ -680,6 +693,50 @@ class 记忆账:
                           "拍": int(getattr(a, "生", 0) or 0)})
         出.sort(key=lambda x: -x["权"])
         return 出
+
+    # ---------- 点亮用的倒排（判据 DU2：只碰倒排，不扫账） ----------
+    def _补文断(self):
+        """把缓里新增的断言并进「文→断言」视图。
+
+        缓只追加（睡窗/覆盖只改态，不出队），所以按尾部增量补；一旦发现变短就整体重建。
+        这是视图不是账：不写日志、不进快照。
+        """
+        缓 = self.宿主.缓
+        n = len(缓)
+        if n < self._文断尾:
+            self.文断 = {}
+            self._文断尾 = 0
+        if n == self._文断尾:
+            return
+        for i in range(self._文断尾, n):
+            a = 缓[i]
+            文 = str(getattr(a, "文", "") or "")
+            if not 文:
+                continue
+            组 = self.文断.get(文)
+            if 组 is None:
+                self.文断[文] = [a]
+            elif all(x is not a for x in 组):
+                组.append(a)
+        self._文断尾 = n
+
+    def 含文(self, 分子集):
+        """含这些分子的「文」集合：分子→对键→文，只读倒排。
+
+        判据 DU2：点亮取种子、往外传，都走这一条倒排；不遍历全部活断言。
+        """
+        文们 = set()
+        for m in (分子集 or ()):
+            for k in self.含.get(m, ()):
+                文们 |= self.对2文.get(k, set())
+        return 文们
+
+    def 取断言(self, 文):
+        """按文取断言（同一句可能有多条：不同源/不同题）。只查视图，不扫账。"""
+        文 = str(文 or "")
+        with self._锁:
+            self._补文断()
+            return list(self.文断.get(文, []))
 
     # ---------- 锁断言（判据 CZ：死锁/契约/命名是底层闸） ----------
     def 锁断言(self):

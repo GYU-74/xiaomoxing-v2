@@ -90,6 +90,15 @@ def main():
         判(not any("得数" in (row or {}) for row in (obj.get("缓") or [])),
            "DR5 快照不存得数（得数现算，不钉死进账）",
            {"快照缓条数": len(obj.get("缓") or [])})
+
+        # DR6 分账：两路读数各占一个字段，主口径未裁时明确 UNKNOWN，不合成一个总分
+        w6 = 账.读W(文)
+        判(w6.get("dim_abs_sum") == w6.get("得数")
+           and w6.get("dim_union_count") == w6.get("展开维")
+           and w6.get("dr_primary") == "UNKNOWN",
+           "DR6 分账：dim_abs_sum／dim_union_count 并列，dr_primary=UNKNOWN（主口径未裁）",
+           {"dim_abs_sum": w6.get("dim_abs_sum"), "dim_union_count": w6.get("dim_union_count"),
+            "dr_primary": w6.get("dr_primary")})
     finally:
         shutil.rmtree(TD, ignore_errors=True)
     print("\n合计 通过 %d / 未过 %d" % (通过, 未过))

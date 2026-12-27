@@ -34,7 +34,7 @@ def main():
     os.environ["XIAOMOXING_DATA"] = TD
     m = _载("bus_dk", os.path.join(BASE, "接口总线服务.py"))
     问 = "未央姐姐穿蓝衣服站在阳光下"
-    r, _码 = m.chat_query(问, 窗口="窗α")
+    r, _码 = m.chat_query(问, 窗口="窗α", 允许全扫=True)
     键 = "组合α：" + 问
     账 = m._记账()
     W = 账.读W(键)

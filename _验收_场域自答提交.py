@@ -38,7 +38,7 @@ def main():
     try:
         账 = m._记账()
         日志 = 账.日志
-        r, code = m.chat_query(问)
+        r, code = m.chat_query(问, 允许全扫=True)
         答 = str(r.get("答") or "")
         行们 = [json.loads(x) for x in open(日志, encoding="utf-8") if x.strip()]
         问行 = [x for x in 行们 if x.get("文") == 问 and x.get("源") == "助手"]
