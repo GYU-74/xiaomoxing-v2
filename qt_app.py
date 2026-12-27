@@ -680,6 +680,8 @@ class MainWindow(QMainWindow):
             self.settings = QSettings("XiaoMoXing", "QtFront")
         base = self.settings.value("bus_url", "http://127.0.0.1:8765", str)
         self.bus = Bus(base, config_path=runtime_paths.config_path())
+        # 判据 DV：前台把本次对话的窗口名传给 /对话，窗口态才有边界（重启即换窗，账不丢）。
+        self._对话窗 = "前台:%d" % int(time.time())
         self.pool = QThreadPool.globalInstance()
         self._jobs = set()  # 持有 QRunnable/Signal 的 Python 引用到 finished 排队处理完
         self.train_stop = threading.Event()
@@ -4710,7 +4712,8 @@ print('已生成 验收摘要.csv 和 说明.md')
                 materials, tool_materials, limit=6)
             if stale():
                 return {"cancelled": True, "epoch": epoch, "events": tool_events}
-            data = self.bus.chat(prompt, web_materials=selected)
+            data = self.bus.chat(prompt, web_materials=selected,
+                                 window=getattr(self, "_对话窗", None))
             if stale():
                 return {"cancelled": True, "epoch": epoch, "events": tool_events}
             return {"data": data, "events": tool_events, "notices": tool_notices,

@@ -267,8 +267,11 @@ class Bus:
         return self._request("/知识检索", payload={
             "文本": str(text or "")[:6000], "top": max(1, min(8, int(top or 4)))})
 
-    def chat(self, text, web_materials=None):
+    def chat(self, text, web_materials=None, window=None):
         payload = {"文本": text}
+        # 判据 DV：窗口名由调用方给（前台每次运行一个窗），窗口态只活内存、掉电即失。
+        if window:
+            payload["窗口"] = str(window)
         if web_materials:
             # 仅本轮临时检索，不自动写库/训练；每项应含 url/title/content。
             payload["网页材料"] = list(web_materials)[:6]

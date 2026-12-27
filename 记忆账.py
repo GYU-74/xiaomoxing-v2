@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -114,6 +115,9 @@ class 记忆账:
         self.已写行数 = 0
         self.重放行数 = 0
         self._末快照 = 0        # 上次落快照时的日志行数（翻倍才落下一次，自缩放无固定阈值）
+        self._读缓存 = {}          # 判据 DT：读缓存只为快，不是正本；账一变（或拍变）就重算，不落地
+        self._账版 = 0
+        self.读缓存命中 = 0
         self.快照 = os.path.join(self.根, "记忆账快照.json")
         self._重放()
 
@@ -328,6 +332,59 @@ class 记忆账:
         """现权 = 本条 token ÷ 此刻可调取总量（0~1]；账变、事件补维，得数自己跟着变。"""
         return 耗token(文) / self.可调token(加文=文)
 
+    @staticmethod
+    def _并列(活):
+        """判据 DT：同一拍入流的那几条子式＝一个并列式＝一个维度。维数不封顶、不预定义。
+
+        读数＝这一列自己的得数：列内子式的维表逐键相加后取绝对值和（沿用 DR 口径）。
+        加和只发生在**同一列内部**；跨列并列，不合成总分。
+        「几维的 1」＝有几列各自读数达 1（1 沿用源式里的 1，与 DNA 上链同单位）。
+        注意不能拿"权和"当读数：DP 同批归一会让每列恒为 1，逐维就分不出来了。
+        """
+        并列 = {}
+        for a in 活:
+            拍k = int(getattr(a, "生", 0) or 0)
+            格 = 并列.setdefault(拍k, {"拍": 拍k, "子式": 0, "合维": {}})
+            格["子式"] += 1
+            for k, v in (getattr(a, "维", None) or {}).items():
+                try:
+                    格["合维"][str(k)] = 格["合维"].get(str(k), 0.0) + float(v or 0)
+                except (TypeError, ValueError):
+                    continue
+        并列式 = []
+        for v in sorted(并列.values(), key=lambda x: x["拍"]):
+            读数 = sum(abs(x) for x in v["合维"].values())
+            并列式.append({"拍": v["拍"], "子式": v["子式"], "读数": round(读数, 6),
+                           "维数": len(v["合维"]), "达1": bool(读数 >= 1.0)})
+        return 并列式, sum(1 for v in 并列式 if v["达1"])
+
+    def 并列式读数(self, 题):
+        """按事件（题）读它的全部并列式：一个事件展开成几维、每维读到多少、几维达 1。
+
+        子式各有各的文，题才是事件本身——所以这里按题取，不按文取。
+        """
+        with self._锁:
+            活 = [a for a in self.宿主.缓
+                  if str(getattr(a, "题", "")) == str(题)
+                  and str(getattr(a, "态", "活") or "活") == "活"]
+            并列式, 共判1 = self._并列(活)
+            return {"题": str(题), "并列式": 并列式,
+                    "并列数": len(并列式), "共判1": 共判1}
+
+    def 已问(self, 文, 题=None, 源="真人", 极=1):
+        """判据 DV：这句是否已经在账里（同一签名出现过）。第二遍起为真，可重放还原。"""
+        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源))
+        return 签 in self.已见事件
+
+    def 复问(self, 文, 题=None, 源="真人", 极=1):
+        """判据 DV：同一句被问过几遍（只读调用数，不改账、不推拍）。
+
+        调用数只在「重复入流」时累加，所以返回值 = 这句此前被重复的次数；
+        0 表示第一次问，1 表示第二遍。上下文不靠另建缓存，靠账里已有的签名。
+        """
+        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源))
+        return int(self.调用数.get(签, 0))
+
     # ---------- 唯一写入口 ----------
     耗token = staticmethod(耗token)
     自动题 = staticmethod(自动题)
@@ -456,6 +513,12 @@ class 记忆账:
         """该文本在这份账里的地位：权=它在 W 里所有分子对的权和（不截断）。"""
         文 = str(文 or "")
         with self._锁:
+            # 判据 DT4：缓存只在「账版没变、拍也没变」时有效——只是省一次现算，不是把得数固定下来。
+            版 = (self._账版, int(self.宿主.机.拍))
+            旧读 = self._读缓存.get(文)
+            if 旧读 is not None and 旧读[0] == 版:
+                self.读缓存命中 += 1
+                return copy.deepcopy(旧读[1])
             if not self.含 and self.宿主.W:     # 重放后惰性重建反向索引（纯视图，不写账）
                 for k in self.宿主.W:
                     for m in str(k).split("|"):
@@ -496,6 +559,8 @@ class 记忆账:
                     except (TypeError, ValueError):
                         continue
             得数 = sum(abs(v) for v in 合维.values())
+            # 判据 DT：一个并列式＝一个维度（同一拍入流的那几条子式），维数不封顶、不预定义。
+            并列式, 共判1 = self._并列(现行)
             # 位与权是两件事（职衔／职务）：
             #   权＝这份量在账上的份量，实时涨落；
             #   位＝DNA 链上的席位，只收“达到 1”的条目，同链按**上链时间**排（第一天 > 吃饭）。
@@ -532,10 +597,11 @@ class 记忆账:
                 if 文k == 文:              # 按文匹配：同文多次入流只占一个席位
                     位, 在上链 = k, True
                     break
-        return {"文": 文, "sha16": sha16(文),
+        结果 = {"文": 文, "sha16": sha16(文),
                 "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
                 "现权": round(self.现权(文), 6),
                 "得数": round(得数, 6), "展开维": len(合维),
+                "并列式": 并列式, "并列数": len(并列式), "共判1": 共判1,
                 "位": 位, "在上链": 在上链, "链上数": 链上数, "根权": round(根权, 6),
                 "维数": (sum(1 for v in ((getattr(末, "维", None) or {}) if 末 is not None else {}).values()
                            if float(v or 0) > 0)),
@@ -550,6 +616,9 @@ class 记忆账:
                 "入流次数": 印.get("次数", 0),
                 "最近入流": ({"拍": 印.get("拍"), "时": 印.get("时"),
                               "源": 印.get("源")} if 印 else None)}
+        with self._锁:
+            self._读缓存[文] = ((self._账版, int(self.宿主.机.拍)), copy.deepcopy(结果))
+        return 结果
 
     def _衰率(self):
         """边衰速率＝一式已有的遗忘率 (1−供.衰)，零新常数；读不到就不衰（0）。
