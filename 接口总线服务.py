@@ -913,11 +913,15 @@ def _显式全扫(body):
     return False, None
 
 
-def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False):
+def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式="自动"):
     """整包返回：点亮＋查分子链库 + 记忆账回忆 → 给前 3 句；工具材料按句进同一份记忆账（事件流）。
 
     判据 DU2：全量检索默认不存在——`允许全扫=False` 是真正的默认。
     只有总司令当次显式强制（HTTP 请求体 g=1／允许全扫=true）才回退全库检索，且如实标 `点亮.全扫=True`。
+
+    判据 DT3：模式是总司令给的边界，只有两档——
+      「自动」＝灯里没答案就自己选只读工具补证（不问人）；
+      「手动」＝只认话里点名的工具，模型不自作主张。
     """
     text = str(text or "")
     临时材料 = 临时材料 if isinstance(临时材料, list) else []
@@ -1097,7 +1101,7 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False):
                 # 判据 DT2：灯里没答案，就自己借只读工具补证，再用新词点一次（回访）。
                 # 回访的种子是「问句＋工具带回来的文」——工具结果本身就是这次的新输入。
                 自主 = {}
-                if 点 and not 点.get("激活") and 点.get("停止") in ("conflict", "no_seed", "frontier_empty"):
+                if 模式 != "手动" and 点 and not 点.get("激活") and 点.get("停止") in ("conflict", "no_seed", "frontier_empty"):
                     自主 = _自主补证(账, text.strip())
                     if 自主.get("名"):
                         点 = _点.点亮(账, text.strip() + "\n" + 自主.get("文", ""))
@@ -1449,6 +1453,8 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False):
                 "点亮": 点,
                 # 判据 DT2：这一轮自己借了什么只读工具补证（不问人，但留痕）。
                 "自主工具": 自主 or {},
+                # 判据 DT3：这一轮用的是哪一档（自动选工具／手动点名）——边界由总司令给，模型不自升。
+                "模式": "手动" if 模式 == "手动" else "自动",
                 # 判据 DU2：这一轮到底有没有被允许回退全库检索（默认 False，只有当次显式强制才 True）。
                 "全扫允许": bool(允许全扫),
                 # 判据 DX：两个库并列——权重库分解与记忆合成各出一份，谁也不吞谁。
@@ -2809,7 +2815,12 @@ class H(BaseHTTPRequestHandler):
                 if 原值 is not None:
                     _审计("全扫开" if 全扫 else "全扫关", "/对话",
                           来源=self.client_address[0], 备注="请求体 g=%r" % (原值,))
-                res, code = chat_query(query, materials, body.get("窗口"), 允许全扫=全扫)
+                # 判据 DT3：模式由总司令当次给——默认为「自动」；写「手动」就只认点名工具。
+                模式 = "手动" if str(body.get("模式") or "").strip() in ("手动", "manual", "手动选择") else "自动"
+                if body.get("模式") is not None:
+                    _审计("模式:%s" % 模式, "/对话", 来源=self.client_address[0],
+                          备注="请求体 模式=%r" % (body.get("模式"),))
+                res, code = chat_query(query, materials, body.get("窗口"), 允许全扫=全扫, 模式=模式)
                 return self._send(res, code)
 
             if p == "/知识检索":
