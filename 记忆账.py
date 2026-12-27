@@ -388,6 +388,7 @@ class 记忆账:
     # ---------- 唯一写入口 ----------
     耗token = staticmethod(耗token)
     自动题 = staticmethod(自动题)
+    sha16 = staticmethod(sha16)
 
     def 入流(self, 文, 源="真人", 权=None, 维=None, 题=None, 极=1, 记=True):
         """一条事件进账。权显式给的原样进（不截断）；不给＝按当次可调取总量现算。
@@ -633,6 +634,27 @@ class 记忆账:
 
     def 读W批量(self, 文表):
         return [self.读W(t) for t in (文表 or [])]
+
+    # ---------- 奖励归属（判据 DY：r 反馈进候选） ----------
+    def 奖励归属(self, 题):
+        """这一题上一轮挣到的 r 落到了哪条候选上——只读账里的活断言。
+
+        题名 `奖励句:<题>|<句签>`，句签＝sha16(句)[:8]。返回 {句签: r}；没有就空。
+        奖励句是判据 DY 的视图：它不另建账，就是同一份事件流里的几条事件；
+        被覆盖后就自然消失（旧判断不再参与这一轮的候选排序）。
+        """
+        前 = "奖励句:%s|" % str(题 or "")
+        出 = {}
+        with self._锁:
+            for a in list(self.宿主.缓):
+                if str(getattr(a, "态", "活") or "活") != "活":
+                    continue
+                t = str(getattr(a, "题", "") or "")
+                if not t.startswith(前):
+                    continue
+                r = float((_规维(getattr(a, "维", None)) or {}).get("r", 0.0) or 0.0)
+                出[t[len(前):]] = r
+        return 出
 
     # ---------- 按题取现行断言（判据 DF：记忆接管） ----------
     def 按题取活(self, 题):
