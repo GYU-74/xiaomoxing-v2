@@ -106,5 +106,20 @@ r8 = B.chat_query("李安改编成电影的那本书叫什么")[0]
 判("下一轮接上上一轮", 续8.get("接上") == 续7.get("待反馈"), 续8)
 判("接上有痕", any(a.get("做") == "续" for a in (r8.get("动作") or [])))
 
+# —— DT9 追查要总司令同意：答可以当下一问，但不自动往下走
+os.environ["XIAOMOXING_DATA"] = tempfile.mkdtemp(prefix="caowei5_")
+importlib.reload(B)
+账5 = B._记账()
+账5.入流(书句, 源="榜样")
+账5.入流(影句, 源="榜样")
+r9 = B.chat_query("李安改编成电影的那本书叫什么", 窗口="w9")[0]
+自 = r9.get("自问") or {}
+判("临权在就有得追", 自.get("可追") is True and float(自.get("临权") or 0) > 0, 自)
+判("下一问就是这一轮的答", str(自.get("下一问") or "").startswith("就是它：色戒"), 自)
+r10 = B.chat_query("那部电影谁主演的", 窗口="w9")[0]
+判("没同意就不自动追问", not any(a.get("做") == "同意续查" for a in (r10.get("动作") or [])))
+r11 = B.chat_query("继续", 窗口="w9")[0]
+判("一句同意才接着追", any(a.get("做") == "同意续查" for a in (r11.get("动作") or [])))
+
 print("%d/%d 通过" % (通过, 总数))
 sys.exit(0 if 通过 == 总数 else 1)
