@@ -91,5 +91,20 @@ r6 = B.chat_query("哪些小说被改编成影视了")[0]
 判("两解都在答里", "色戒" in str(r6.get("答") or "") and "围城" in str(r6.get("答") or ""), r6.get("答"))
 判("如实说没硬选", "不硬选" in str(r6.get("答") or ""), r6.get("答"))
 
+# —— DT8 事件＞输出＋等反馈：输出挂续，下一轮接上（continue）
+os.environ["XIAOMOXING_DATA"] = tempfile.mkdtemp(prefix="caowei4_")
+importlib.reload(B)
+账4 = B._记账()
+账4.入流(书句, 源="榜样")
+账4.入流(影句, 源="榜样")
+r7 = B.chat_query("李安改编成电影的那本书叫什么")[0]
+续7 = r7.get("续") or {}
+判("输出挂待反馈口", str(续7.get("待反馈") or "").startswith("待反馈:"), 续7)
+判("第一轮没有可接的", 续7.get("接上") == "", 续7)
+r8 = B.chat_query("李安改编成电影的那本书叫什么")[0]
+续8 = r8.get("续") or {}
+判("下一轮接上上一轮", 续8.get("接上") == 续7.get("待反馈"), 续8)
+判("接上有痕", any(a.get("做") == "续" for a in (r8.get("动作") or [])))
+
 print("%d/%d 通过" % (通过, 总数))
 sys.exit(0 if 通过 == 总数 else 1)
