@@ -79,5 +79,17 @@ r5 = B.chat_query("《色戒》讲的是什么", 窗口="w1")[0]
 判("窗口临权回落有条数", int(回.get("条数") or 0) >= 1, 回)
 判("回落说明在（虚高不进记忆）", "真权" in str(回.get("说明") or ""), 回)
 
+# —— DT7 不确定：多解并存就不硬选一个
+os.environ["XIAOMOXING_DATA"] = tempfile.mkdtemp(prefix="caowei3_")
+importlib.reload(B)
+账3 = B._记账()
+for s in (书句, 影句, "钱钟书写过小说《围城》。", "《围城》被黄蜀芹改编成电视剧。"):
+    账3.入流(s, 源="榜样")
+r6 = B.chat_query("哪些小说被改编成影视了")[0]
+点6 = r6.get("点亮") or {}
+判("多解并列：不止一个值够格", len(点6.get("多解") or []) >= 2, 点6.get("多解"))
+判("两解都在答里", "色戒" in str(r6.get("答") or "") and "围城" in str(r6.get("答") or ""), r6.get("答"))
+判("如实说没硬选", "不硬选" in str(r6.get("答") or ""), r6.get("答"))
+
 print("%d/%d 通过" % (通过, 总数))
 sys.exit(0 if 通过 == 总数 else 1)
