@@ -6,12 +6,23 @@
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+
+
+def _验收运行() -> bool:
+    """当前进程是不是一支验收脚本（`_验收_*.py`）。
+
+    审核 12-28 指出：85 支验收里只有 30 支设了 XIAOMOXING_DATA，照 README 原样跑会改脏
+    仓库自带的活账（场域编程/记忆账.jsonl、场状态.json）。验收一律不碰活账，所以没显式
+    指定数据目录时，验收脚本自动落到一次性临时目录，进程退出即清。
+    """
+    return os.path.basename(sys.argv[0] or "").startswith("_验收_")
 
 
 def resource_dir() -> str:
@@ -35,6 +46,10 @@ def _can_write(directory: str) -> bool:
 def data_dir() -> str:
     """返回可写数据目录，不在 onefile 临时目录里保存用户档案。"""
     override = os.environ.get("XIAOMOXING_DATA", "").strip()
+    if not override and not getattr(sys, "frozen", False) and _验收运行():
+        override = tempfile.mkdtemp(prefix="xm_验收_")
+        os.environ["XIAOMOXING_DATA"] = override
+        atexit.register(shutil.rmtree, override, True)
     if override:
         return os.path.abspath(os.path.expandvars(os.path.expanduser(override)))
     if not getattr(sys, "frozen", False):

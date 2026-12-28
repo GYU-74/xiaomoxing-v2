@@ -32,13 +32,14 @@ print("库：", 配置.get("库径"), "开：", 配置.get("开"))
 判(句向量.取("红衣服", 关) is None and 句向量.余弦("红衣服", "红裙子", 关) is None,
    "CR1 开关关：取/余弦都返回 None")
 
-try:
-    v = 句向量.取("红衣服")
+v = 句向量.取("红衣服")
+if v is None:
+    # 缺模型资产是 NOT_RUN，不是失败（审核 12-28：不得以降级路径冒充正例未过）。
+    判(False, "CR1b 开关开：512 维且 L2=1", "", 跳="编码器不可用：" +
+       str(权重库.探测(配置.get("库径") or "").get("原因"))[:100])
+else:
     判(isinstance(v, list) and len(v) == 512 and abs(sum(x * x for x in v) - 1.0) < 1e-4,
-       "CR1b 开关开：512 维且 L2=1", {"维": len(v) if v else 0})
-except Exception as e:
-    判(False, "CR1b 开关开：512 维且 L2=1", "", 跳=str(e)[:120])
-    v = None
+       "CR1b 开关开：512 维且 L2=1", {"维": len(v)})
 
 if v:
     # CR6 语义可判

@@ -2300,6 +2300,18 @@ def _cors_headers(self, cfg):
     self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
     self.send_header("Access-Control-Allow-Credentials", "true")
 
+def _是总司令(self, cfg):
+    """判据 DU4：根授权只认 `Authorization: Bearer <令牌>`（严解析、整串匹配）。
+
+    请求体 g／界面开关／模型申请／七庭判准都不是授权来源——它们只能表达意图。
+    """
+    m = re.match(r"^Bearer[ \t]+(\S+)$",
+                 (self.headers.get("Authorization", "") or "").strip(), re.I)
+    t = m.group(1) if m else ""
+    expected = (cfg.get("令牌") or "").strip()
+    return bool(expected) and bool(t) and t == expected
+
+
 def _check_token(self, body, cfg):
     """口岸·敏感路由鉴权（场域编程/投喂/抓取/权限/读档/配置）。
     纪律：一卡三态——设了令牌 = 白名单放行；没设令牌 = 默认拒入（纪律闸不是沙箱）。
@@ -3027,6 +3039,14 @@ class H(BaseHTTPRequestHandler):
                 # 判据 DU2：全扫默认不存在；只有总司令当次显式要（g=1／允许全扫=true）才开。
                 # 请求体里写了 g 就照写（开或关都认，不许把假关闭当没写），并落一笔独立 Trace。
                 全扫, 原值 = _显式全扫(body)
+                # 判据 DU4：请求体 g 只是「全扫意图」，不是授权。根权只认 Authorization: Bearer <令牌>
+                # （总司令当次给）。游客、界面开关、模型申请都不能自助开启。
+                if 全扫 and not _是总司令(self, type(self).cfg):
+                    全扫 = False
+                    _审计("全扫拒", "/对话", self.client_address[0],
+                          备注="请求体 g=%r 但无总司令令牌" % (原值,))
+                    return self._send({"错误": "全扫需要总司令授权：带 Authorization: Bearer <令牌>；"
+                                              "请求体 g=1 只是意图，不构成授权", "全扫允许": False}, 403)
                 if 原值 is not None:
                     _审计("全扫开" if 全扫 else "全扫关", "/对话",
                           来源=self.client_address[0], 备注="请求体 g=%r" % (原值,))

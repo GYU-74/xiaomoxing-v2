@@ -19,8 +19,11 @@ TOKEN = "cv-test-token"
 通过 = 未过 = 0
 
 
-def 判(ok, 名, 实测=""):
+def 判(ok, 名, 实测="", 跳=""):
     global 通过, 未过
+    if 跳:
+        print("[跳过] %s（NOT_RUN：%s）" % (名, str(跳)[:120]))
+        return
     if ok:
         通过 += 1
         print("[通过] %s %s" % (名, 实测))
@@ -67,16 +70,22 @@ def 本地部分():
         r = wt.列举({"开": True, "库径": 库A, "图库径": 库B})
         项 = {x["名"]: x for x in r["项"]}
         na, nb = os.path.basename(库A), os.path.basename(库B)
+        缺 = "" if importlib.util.find_spec("onnxruntime") else "缺 onnxruntime，类型/启用判不了（资产清单见报告第八节）"
         判(r["开"] and na in 项 and nb in 项
            and 项[na]["类型"] == "onnx-bert" and 项[nb]["类型"] == "onnx-clip"
            and 项[na]["启用"] and 项[nb]["启用"] and 项[na]["字节"] > 0,
            "CV1 权重库自动识别展开：临时目录两个库自动列出，类型/文件/启用正确",
-           {k: (v["类型"], v["可用"], v["启用"]) for k, v in 项.items()})
+           {k: (v["类型"], v["可用"], v["启用"]) for k, v in 项.items()}, 跳=缺)
+        判(na in 项 and nb in 项 and 项[na]["字节"] > 0 and 项[nb]["字节"] > 0,
+           "CV1a 只谈目录与文件：两个库都被列出且字节>0（不依赖 onnxruntime）",
+           {k: v["字节"] for k, v in 项.items()})
         真 = wt.列举()
         名们 = {x["名"] for x in 真["项"]}
         判("text_zh" in 名们 and "img_clip" in 名们 and
            any(x.get("前缀", {}).get("文") for x in 真["项"]),
-           "CV1b 本仓模型库自动展开且只读带回前缀表中已定前缀", {"项": sorted(名们)})
+           "CV1b 本仓模型库自动展开且只读带回前缀表中已定前缀", {"项": sorted(名们)},
+           跳="" if os.path.isdir(os.path.join(BASE, "模型库"))
+           else "仓库不含 模型库/（.gitignore 第 26 行），本仓正例 NOT_RUN")
 
         # CV2 实时抓取入同一份 W
         bus = _载("bus_cv", os.path.join(BASE, "接口总线服务.py"))
