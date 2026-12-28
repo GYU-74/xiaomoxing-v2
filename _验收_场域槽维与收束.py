@@ -121,5 +121,17 @@ r10 = B.chat_query("那部电影谁主演的", 窗口="w9")[0]
 r11 = B.chat_query("继续", 窗口="w9")[0]
 判("一句同意才接着追", any(a.get("做") == "同意续查" for a in (r11.get("动作") or [])))
 
+# —— DT10 反馈改路：说「不对」不是重问，是换一条支得住的
+os.environ["XIAOMOXING_DATA"] = tempfile.mkdtemp(prefix="caowei6_")
+importlib.reload(B)
+账6 = B._记账()
+for x in (书句, 影句, "钱钟书写过小说《围城》。", "《围城》被黄蜀芹改编成电视剧。"):
+    账6.入流(x, 源="榜样")
+r12 = B.chat_query("哪些小说被改编成影视了", 窗口="w10")[0]
+r13 = B.chat_query("不对", 窗口="w10")[0]
+判("说不对就改路（不重问原样）", str(r13.get("答")) != str(r12.get("答")), r13.get("答"))
+判("改路留痕", bool((r13.get("改路") or {}).get("换")), r13.get("改路"))
+判("动作里有反馈改路", any(a.get("做") in ("反馈改路", "改路") for a in (r13.get("动作") or [])))
+
 print("%d/%d 通过" % (通过, 总数))
 sys.exit(0 if 通过 == 总数 else 1)
