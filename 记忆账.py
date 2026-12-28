@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import math
 import os
 import threading
@@ -89,6 +90,26 @@ def 自动题(文):
     return "文:" + sha16(文)[:12]
 
 
+# 判据 DT5：槽从句子自己长出来（《X》＝作品、Y主演＝演员、Y改编＝改编、Y写过＝作者）。
+# 这是句式（语法），不是阈值，也不是预先写死的维表——出现多少类槽，就有多少维。
+_槽式 = ((re.compile(r"《([^》]{1,40})》"), "作品"),
+         (re.compile(r"(?:^|[，。、；：！？\s]|由|被)([\u4e00-\u9fff]{2,4})主演"), "演员"),
+         (re.compile(r"(?:^|[，。、；：！？\s]|由|被)([\u4e00-\u9fff]{2,4})改编"), "改编"),
+         (re.compile(r"(?:^|[，。、；：！？\s])([\u4e00-\u9fff]{2,4})写过"), "作者"))
+
+
+def 抽槽(文):
+    """抽槽：{「槽:值」→ 槽名}，如 {"作品:色戒": "作品", "演员:梁朝伟": "演员"}。"""
+    出 = {}
+    s = str(文 or "")
+    for 式, 名 in _槽式:
+        for m in 式.findall(s):
+            m = str(m or "").strip()
+            if m:
+                出["%s:%s" % (名, m)] = 名
+    return 出
+
+
 class 记忆账:
     """一份账的读写门面。所有公开方法都持本模块的锁，可被多线程共用。"""
 
@@ -112,6 +133,8 @@ class 记忆账:
         self.对2文 = {}
         self.文断 = {}
         self._文断尾 = 0
+        # 判据 DT5：槽倒排（槽:值 → 文）。槽从句子自己长，维数不设上限，不预定义维表。
+        self.槽含 = {}
         # 事件签名去重：反复说同一句话只是“调用”，不算新事件，不该涨权。
         # 签名 = 文|题|极|源（带源：榜样说的与真人说的算两个事件）。
         self.已见事件 = set()
@@ -309,6 +332,8 @@ class 记忆账:
             for m in str(k).split("|"):
                 self.含.setdefault(m, set()).add(k)
             self.对2文.setdefault(k, set()).add(文)      # 判据 DU2：对键→文（点亮取种子用）
+        for s in 抽槽(文):
+            self.槽含.setdefault(s, set()).add(文)      # 判据 DT5：槽→文（同槽才算一条边）
         if 旧 is None:
             self.索引[文] = {"次数": 1, "拍": int(行.get("拍") or 0),
                              "时": int(行.get("时") or 0),
@@ -729,6 +754,17 @@ class 记忆账:
         for m in (分子集 or ()):
             for k in self.含.get(m, ()):
                 文们 |= self.对2文.get(k, set())
+        return 文们
+
+    def 抽槽(self, 文):
+        """实例口径的抽槽：交给模块函数，点亮/法院都走同一条（判据 DT5）。"""
+        return 抽槽(文)
+
+    def 含槽(self, 槽集):
+        """含这些槽的「文」集合：只读倒排，不遍历全部活断言（判据 DT5）。"""
+        文们 = set()
+        for s in (槽集 or ()):
+            文们 |= self.槽含.get(s, set())
         return 文们
 
     def 取断言(self, 文):

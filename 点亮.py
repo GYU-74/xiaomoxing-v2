@@ -17,6 +17,31 @@
   两者一比就能看出有没有全表扫。
 """
 from __future__ import annotations
+import re
+
+# 槽：账里的句子自己长出「哪一类指向哪个值」，不预定义维表、不设上限。
+# 这是语法（书名号、《X》被Y改编、Y主演、Y写过），不是阈值。
+_槽式 = ((re.compile(r"《([^》]{1,40})》"), "作品"),
+         (re.compile(r"([\u4e00-\u9fff]{2,4})主演"), "演员"),
+         (re.compile(r"([\u4e00-\u9fff]{2,4})改编"), "改编"),
+         (re.compile(r"([\u4e00-\u9fff]{2,4})写过"), "作者"))
+
+
+def _槽(账, 文):
+    """抽槽：账里有就用账的口径，没有再用本文件的兜底（同一套句式）。"""
+    f = getattr(账, "抽槽", None)
+    if callable(f):
+        try:
+            return f(文)
+        except Exception:
+            pass
+    出 = {}
+    for 式, 名 in _槽式:
+        for m in 式.findall(str(文 or "")):
+            m = m.strip()
+            if m and not any(w in m for w in _疑问):
+                出["%s:%s" % (名, m)] = 名
+    return 出
 
 # 不是判词、不是奖励、不是组合系数的事件：它们是账里的旁证，不做点亮源。
 # 凝练也是一轮收束后的摘要（判据 EC）：它是记忆不是正文，能被联想/复问查到，
@@ -60,7 +85,7 @@ def 点亮(账, 问, 最多层=None, 答题=None):
                       if _可点(a) and str(getattr(a, "文", "")) != 问]
         return _组[文]
 
-    前沿 = [文 for 文 in 账.含文(问分) if _取组(文)]
+    前沿 = [文 for 文 in (账.含文(问分) | 账.含槽(_槽(账, 问))) if _取组(文)]
     前沿.sort()
     种子 = list(前沿)
     访问 = set(前沿)               # 实际查过的文＝点亮访问量
@@ -89,18 +114,44 @@ def 点亮(账, 问, 最多层=None, 答题=None):
                     访问.add(w)
                     还有.append(w)
                     路.append((str(文)[:24], m, str(w)[:24]))
+            # 判据 DT5：同槽也算一条边——「李安改编的那部」与「张爱玲写的那本」
+            # 通过 作品:色戒 相连，不必等字面重叠。
+            for s in _槽(账, 文):
+                for w in 账.含槽({s}):
+                    if w in 访问 or not _取组(w):
+                        continue
+                    访问.add(w)
+                    还有.append(w)
+                    路.append((str(文)[:24], s, str(w)[:24]))
         if not 还有:
             停 = 停 or ("conflict" if not 前沿 else "frontier_empty")
             break
         还有.sort()
         前沿 = 前沿 + 还有
         层 += 1
+    # 判据 DT5：收束——同一个值被两条以上独立的账内事件指到，这一串就指向它。
+    # 不设条数阈值：「两条各自独立的事都说到它」本身即判据；只有一条就照旧并列或 CONFLICT。
+    指 = {}
+    for w in 前沿:
+        for key in _槽(账, w):
+            槽名, 值 = key.split(":", 1)
+            格 = 指.setdefault(值, {"槽": set(), "文": set()})
+            格["槽"].add(槽名)
+            格["文"].add(str(w))
+    收束 = None
+    for 值, 格 in 指.items():
+        if len(格["文"]) >= 2:
+            收束 = {"值": 值, "槽": sorted(格["槽"]), "文": sorted(格["文"])}
+            break
+    if 收束 and 停 not in ("answer_found", "budget"):
+        停 = "converged"
     return {"问": 问,
             "种子": [str(w) for w in 种子],
             "激活": [str(w) for w in 前沿],
             "边": 路[:20],
             "层": 层,
             "停止": 停,
+            "收束": 收束,
             "全扫": False,
             # 判据 DU2：如实回报「碰了多少」，用来证明不是全表扫。
             "访问": {"事件": len(访问), "账内事件": len(索),
