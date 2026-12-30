@@ -514,7 +514,7 @@ class Sim:
                 "阶": lambda i: len({r["ev"] for r in self.mem_react if r["胞"] == i and "ev" in r}),
                 # 库数(i): 记忆库中该胞留痕条数。
                 "库数": lambda i: sum(1 for r in self.mem_react if r["胞"] == i),
-                # 排位(i): 按 w_work=权+备忘 在活胞内降序名次(1=最高)；每事件算一次，全胞共用。
+                # 排位(i): w／wb 逐维非支配分层；不合成标量，同值同层。每事件现算一次。
                 "排位": lambda i: self._rank().get(i, 0),
                 # 近激模(): 当前最近激的模态，供记忆库分维检索。
                 # 模名(料): 场外读拿到的榜样件自带 modality（图/声/文），供布激把模态带给激。
@@ -722,12 +722,26 @@ class Sim:
         raise SrcError("未知微指令: " + key)
     # --- 域 ---
     def _rank(self):
-        """排位：按 w_work = 权 + 备忘 在活胞内降序。同值同序（并列不强行拉平）。
-        只读权与备忘，不改任何胞；每事件算一次并缓存。"""
+        """w／wb 逐维非支配分层：不把两维加成标量，同值同层。
+
+        支配必须满足两维均不劣且至少一维严格更强；互有胜负者同处第一层。
+        支配者必在当前排序的前段，层号沿真实支配关系递推；只读，不改任何胞。
+        """
         if getattr(self, "_rank_cache", None) is not None: return self._rank_cache
-        alive = [c for c in self.cells if c.alive]
-        order = sorted(alive, key=lambda c: -(c.w + c.wb))
-        self._rank_cache = {c.i: k + 1 for k, c in enumerate(order)}
+        alive = sorted([c for c in self.cells if c.alive],
+                       key=lambda c: (-float(c.w), -float(c.wb), c.i))
+        名次 = {}
+        已排 = []
+        for c in alive:
+            前层 = []
+            for d in 已排:
+                不劣 = float(d.w) >= float(c.w) and float(d.wb) >= float(c.wb)
+                严格 = float(d.w) > float(c.w) or float(d.wb) > float(c.wb)
+                if 不劣 and 严格:
+                    前层.append(名次[d.i])
+            名次[c.i] = 1 + max(前层, default=0)
+            已排.append(c)
+        self._rank_cache = 名次
         return self._rank_cache
     def _multi2(self, i, f, m):
         """六维并列证词 → 逻辑接口辨认。维与维之间不合成加权总分。
@@ -904,7 +918,7 @@ class Sim:
         elif attr == "w":
             obj.w = round(_comb(obj.w, op, val), 6)
         elif attr == "wb":
-            obj.wb = round(_comb(obj.wb, op, val), 6)   # 缓冲层：只动工作备忘，基础权 w 一字不改
+            obj.wb = _comb(obj.wb, op, val)   # 工作备忘保留完整浮点增量；基础权 w 一字不改
         elif attr in ("活", "alive"):
             was = obj.alive; obj.alive = bool(val)
             if was and not obj.alive and obj.i not in self.rec.get("dead", []):

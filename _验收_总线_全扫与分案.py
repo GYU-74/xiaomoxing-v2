@@ -40,6 +40,10 @@ def 判(ok, 名, 实=""):
 
 
 def 请(path, body=None, token=None, method=None):
+    # 本专项验全扫与分案，不差分；HTTP 新默认上线后，旧对照必须显式关闭差分。
+    if path == "/对话" and isinstance(body, dict):
+        body = dict(body)
+        body.setdefault("差分尺", False)
     # 中文路由必须先百分号编码——urllib 不会替你转（上一轮踩过这个坑）。
     url = "http://127.0.0.1:%d%s" % (PORT, urllib.parse.quote(path))
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")

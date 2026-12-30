@@ -772,11 +772,20 @@ class 场域编程会话:
         池, 全量 = self.exp._选池(功能, False, 工作权表, 含码=False)
         链, 原因 = None, ""
         try:
-            链, 原因 = self.exp._chain(池, need, 起点, 目标, max_len, None, None, 时钟)
-            if not 链 and 允许放宽:   # 与 compose 的 assoc 放宽一致
-                放宽, _ = self.exp._chain(全量, need, 起点, 目标, max_len, None, None, 时钟)
-                if 放宽:
-                    链, 原因 = 放宽, "按功能未通，跨域放宽后接通"
+            联想尺 = self.state.get("联想差分尺")
+            if 联想尺 is None:
+                # 未配置新尺：保持旧调用与旧固定折旧对照路径。
+                链, 原因 = self.exp._chain(池, need, 起点, 目标, max_len, None, None, 时钟)
+                if not 链 and 允许放宽:
+                    放宽, _ = self.exp._chain(全量, need, 起点, 目标, max_len, None, None, 时钟)
+                    if 放宽:
+                        链, 原因 = 放宽, "按功能未通，跨域放宽后接通"
+            else:
+                链, 原因 = self.exp._chain(池, need, 起点, 目标, max_len, None, None, 时钟, 联想尺)
+                if not 链 and 允许放宽:
+                    放宽, _ = self.exp._chain(全量, need, 起点, 目标, max_len, None, None, 时钟, 联想尺)
+                    if 放宽:
+                        链, 原因 = 放宽, "按功能未通，跨域放宽后接通"
         except Exception as exc:
             链, 原因 = None, str(exc)
         步级, 重试记 = [], []
@@ -1099,8 +1108,14 @@ class 场域编程会话:
             前证 = self._记忆权(fid, 功能)["维"]
             经验 = self.state["经验"].setdefault(fid, {"成功": 0, "失败": 0})
             经验["成功" if verdict == "verified" else "失败"] += 1
-            self.exp.assoc_note(need, fid,
-                                "事件成功" if verdict == "verified" else "事件失败", tick=本轮)
+            联想尺 = self.state.get("联想差分尺")
+            if 联想尺 is None:
+                self.exp.assoc_note(need, fid,
+                                    "事件成功" if verdict == "verified" else "事件失败", tick=本轮)
+            else:
+                self.exp.assoc_note(need, fid,
+                                    "事件成功" if verdict == "verified" else "事件失败",
+                                    tick=本轮, 差分尺=联想尺)
             题账 = self.state.setdefault("题和", {})
             格 = 题账.setdefault("场域:%s:%s" % (功能, fid), [0, 0])
             格[0 if verdict == "verified" else 1] += 1
@@ -1477,9 +1492,16 @@ class 场域编程会话:
                         经验["成功" if verdict == "verified" else "失败"] += 1
                         # 事件联想：把「哪类需求用过谁、成没成」写回 assoc，
                         # 供下一次同类需求检索时抬高/压低排序（幂等）。
-                        if self.exp.assoc_note(need, fid,
-                                               "事件成功" if verdict == "verified" else "事件失败",
-                                               tick=本轮):
+                        联想尺 = self.state.get("联想差分尺")
+                        if 联想尺 is None:
+                            新联想 = self.exp.assoc_note(
+                                need, fid, "事件成功" if verdict == "verified" else "事件失败",
+                                tick=本轮)
+                        else:
+                            新联想 = self.exp.assoc_note(
+                                need, fid, "事件成功" if verdict == "verified" else "事件失败",
+                                tick=本轮, 差分尺=联想尺)
+                        if 新联想:
                             联想.append(fid)
                         changes[fid] = {"事件": "成功" if verdict == "verified" else "失败",
                                         "前": 前证}

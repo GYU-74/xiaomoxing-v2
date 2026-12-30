@@ -1,0 +1,95 @@
+{
+  "汇总": {
+    "通过": 0,
+    "未过": 10,
+    "总数": 10
+  },
+  "检查": [
+    {
+      "名": "F1 差分减期待并按显式α更新",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '差分'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 89, in f1\n    a = 总线.差分(6.0, 0.0, 0.5)\n        ^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '差分'\n"
+      }
+    },
+    {
+      "名": "F2 α空槽不暗填且不写状态",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '应用差分比较器'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 97, in f2\n    出, 痕 = 总线.应用差分比较器(账, 问, [{\"句\": 甲}], 尺缺)\n             ^^^^^^^^^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '应用差分比较器'\n"
+      }
+    },
+    {
+      "名": "F3 又是它按原式字面线性扣",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '重复扣'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 103, in f3\n    值 = [总线.重复扣(t, True, \"线性实验\") for t in (1, 2, 3)]\n          ^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '重复扣'\n"
+      }
+    },
+    {
+      "名": "F4 周围总和为1；非正总和UNKNOWN",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '周围占比'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 109, in f4\n    正 = 总线.周围占比([6.0, 2.0])\n         ^^^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '周围占比'\n"
+      }
+    },
+    {
+      "名": "F5 借上一件得数不涨上一件",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '借得数'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 119, in f5\n    借到 = 总线.借得数(上一件)\n           ^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '借得数'\n"
+      }
+    },
+    {
+      "名": "S1 期待次数可重放；暂时得数不改原事件权",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '应用差分比较器'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 128, in s1\n    一, _ = 总线.应用差分比较器(账, \"重复目标\", [hit], 尺({\"差分目标甲\": 6.0}))\n            ^^^^^^^^^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '应用差分比较器'\n"
+      }
+    },
+    {
+      "名": "C1 差分接管组合，不再乘旧当前浮点权",
+      "通过": false,
+      "实测": {
+        "错误": "TypeError: 组合维() got an unexpected keyword argument '暂时得数们'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 142, in c1\n    合, 权 = 总线.组合维({\"x\": 1.0}, [{\"x\": 1.0}, {\"x\": 0.5}],\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: 组合维() got an unexpected keyword argument '暂时得数们'\n"
+      }
+    },
+    {
+      "名": "C2 非正总和不伪造归一组合权",
+      "通过": false,
+      "实测": {
+        "错误": "TypeError: 组合维() got an unexpected keyword argument '暂时得数们'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 149, in c2\n    合, 权 = 总线.组合维({\"x\": 1.0}, [{\"x\": 1.0}, {\"x\": 0.5}], 暂时得数们=[-2.0, -1.0])\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: 组合维() got an unexpected keyword argument '暂时得数们'\n"
+      }
+    },
+    {
+      "名": "E1 同问同候选同旧权，差分实际改变公开答案",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '应用差分比较器'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 155, in e1\n    组 = 公开组()\n         ^^^^^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 75, in 公开组\n    总线.应用差分比较器(账, 问, [{\"句\": 甲, \"当前浮点权\": 0.99}], 尺({甲: 6.0}))\n    ^^^^^^^^^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '应用差分比较器'\n"
+      }
+    },
+    {
+      "名": "E2 公开链回报差分明细；暂时得数不落状态事件",
+      "通过": false,
+      "实测": {
+        "错误": "AttributeError: module '接口总线服务' has no attribute '应用差分比较器'",
+        "栈": "Traceback (most recent call last):\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 40, in 试\n    ok, 细节 = fn()\n               ^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 168, in e2\n    应 = 公开组()[\"差分\"][\"应\"]\n         ^^^^^^^^\n  File \"/mnt/agents/output/TR_差分比较器接入施工_20261230/_验收_差分比较器接入.py\", line 75, in 公开组\n    总线.应用差分比较器(账, 问, [{\"句\": 甲, \"当前浮点权\": 0.99}], 尺({甲: 6.0}))\n    ^^^^^^^^^^^^^^^^^^^\nAttributeError: module '接口总线服务' has no attribute '应用差分比较器'\n"
+      }
+    }
+  ],
+  "来源": {
+    "公式ZIP_SHA256": "bbd26c0ce49a84446897ba2905e27d70274131e6882df4dd19fed35738b96b82",
+    "执笔": "罗吉克",
+    "状态": "实验稿v1；空槽由调用方显式给"
+  },
+  "边界": "仅验差分公式、状态重放、组合接管和公开答案因果；不证明自由生成或生产默认切换。"
+}

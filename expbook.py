@@ -2,7 +2,7 @@
 # expbook.py - 双面经验册 v3（可编辑契约 + 批量导入 + 可配 judge）
 # 用途：包住命令执行，自动记录成功/失败，跨域检索同结构历史，按契约做两两比较（只比不选）。
 # 设计给小模型当扩展命令调用，所有子命令支持 --json。
-import argparse, ast, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, zlib
+import argparse, ast, hashlib, json, math, os, re, sqlite3, subprocess, sys, tempfile, time, zlib
 
 DB = os.environ.get("EXPBOOK_DB", os.path.expanduser("~/.expbook.db"))
 JUDGE_CMD = os.environ.get("EXPBOOK_JUDGE", "")
@@ -145,6 +145,14 @@ def db():
         c.execute("ALTER TABLE assoc ADD COLUMN tick INTEGER DEFAULT 0")
     except sqlite3.OperationalError:
         pass
+    c.execute("CREATE TABLE IF NOT EXISTS assoc_diff("
+              "id TEXT PRIMARY KEY,期待 REAL,次数 INTEGER,α REAL,初始期待 REAL,"
+              "初始期待来源 TEXT,扣形 TEXT,得到 REAL,差 REAL,扣 REAL,暂时得数 REAL,"
+              "新期待 REAL,tick INTEGER)")
+    c.execute("CREATE TABLE IF NOT EXISTS assoc_diff_log("
+              "id TEXT,tick INTEGER,期待 REAL,次数 INTEGER,α REAL,初始期待 REAL,"
+              "初始期待来源 TEXT,扣形 TEXT,得到 REAL,差 REAL,扣 REAL,暂时得数 REAL,"
+              "新期待 REAL,PRIMARY KEY(id,tick))")
     c.execute("CREATE TABLE IF NOT EXISTS edge(a TEXT,b TEXT,w REAL,PRIMARY KEY(a,b))")
     if c.execute("SELECT COUNT(*) FROM contract").fetchone()[0] == 0:
         c.executemany("INSERT INTO contract VALUES(?,?)", list(enumerate(CONTRACT0)))
@@ -932,15 +940,26 @@ def 锚_定档(锚串):
 
 
 def 锚_登记(锚串, 目录):
-    """复算并写缓存。同一锚串重复登记会重算并覆盖（源变了锚里 sha 也会变，自然换键）。"""
+    """复算并追加锚档；同锚同结果幂等返回，同锚冲突拒绝覆盖原件。
+
+    源变化会自然进入新锚串；同一锚串不能借复算名义改写既有证据状态、明细或时间。
+    """
     态, 明细 = 锚_复算(锚_解析(锚串), 目录)
+    文明 = json.dumps(明细, ensure_ascii=False)
     c = db()
-    _锚档表(c)
-    c.execute("INSERT OR REPLACE INTO 锚档 VALUES(?,?,?,?)",
-              (str(锚串), str(态), json.dumps(明细, ensure_ascii=False), int(time.time())))
-    c.commit()
-    c.close()
-    return 态, 明细
+    try:
+        _锚档表(c)
+        row = c.execute("SELECT 证据态,明细,时间 FROM 锚档 WHERE 锚=?", (str(锚串),)).fetchone()
+        if row is not None:
+            if str(row[0]) == str(态) and str(row[1]) == 文明:
+                return str(row[0]), json.loads(row[1] or "{}")
+            raise ValueError("同一锚串复算结果冲突，拒绝覆盖原锚档：%s" % str(锚串))
+        c.execute("INSERT INTO 锚档 VALUES(?,?,?,?)",
+                  (str(锚串), str(态), 文明, int(time.time())))
+        c.commit()
+        return 态, 明细
+    finally:
+        c.close()
 
 
 def 证据_登记锚(结论, 碎片, 锚串, 目录):
@@ -1113,7 +1132,7 @@ def _frag_sig(f):
     return f"{f['fin']}->{f['fout']}"
 
 
-def _chain(pool, need, start, goal, max_len=None, 联想池=None, 预算=None, 时钟=None):
+def _chain(pool, need, start, goal, max_len=None, 联想池=None, 预算=None, 时钟=None, 联想差分尺=None):
     """按 fin/fout 类型链搜索；走不通就返回 None，绝不硬拼。
 
     max_len=None 表示**不设深度上限**：并列的候选同时探索，深链不该被段数截断。
@@ -1135,7 +1154,7 @@ def _chain(pool, need, start, goal, max_len=None, 联想池=None, 预算=None, �
         return _frag_score(need, f)
 
     def 联分(f):
-        return _联想分(need, f["id"], 联想池, 时钟)
+        return _联想分(need, f["id"], 联想池, 时钟, 差分尺=联想差分尺)
 
     def 扩分(f):
         """邻域强度：按基分量级归一，邻/(1+邻) 饱和，避免共现无限压过字面。"""
@@ -1303,36 +1322,67 @@ def _最长前缀(pool, need, start, goal, max_len=None):
 
 
 def _联想池():
-    """把 assoc 中「事件」行按片段归并：{fid: [(历史需求, why, 记录轮)]}。"""
+    """联想事件及各自差分状态；旧三元素元组输入仍由 _联想分 兼容。"""
     c = db()
-    rows = c.execute("SELECT need,fid,why,tick FROM assoc WHERE why LIKE '事件%'").fetchall()
+    rows = c.execute(
+        "SELECT a.id,a.need,a.fid,a.why,a.tick,d.期待,d.次数,d.α,d.初始期待,"
+        "d.初始期待来源,d.扣形,d.得到,d.差,d.扣,d.暂时得数,d.新期待,d.tick "
+        "FROM assoc a LEFT JOIN assoc_diff d ON d.id=a.id WHERE a.why LIKE '事件%'").fetchall()
     c.close()
     池 = {}
-    for need, fid, why, tick in rows:
-        池.setdefault(fid, []).append((need or "", why or "", int(tick or 0)))
+    for row in rows:
+        aid, need, fid, why, tick = row[:5]
+        差分 = None
+        if row[5] is not None:
+            差分 = {"id": aid, "期待": float(row[5]), "次数": int(row[6]), "α": float(row[7]),
+                    "初始期待": float(row[8]), "初始期待来源": str(row[9] or ""),
+                    "扣形": str(row[10] or ""), "得到": float(row[11]), "差": float(row[12]),
+                    "扣": float(row[13]), "暂时得数": float(row[14]),
+                    "新期待": float(row[15]), "tick": int(row[16] or 0)}
+        池.setdefault(fid, []).append({"id": aid, "need": need or "", "why": why or "",
+                                      "tick": int(tick or 0), "差分": 差分})
     return 池
 
 
-def _联想分(need, fid, 池, 时钟=None):
-    """成功事件按词面相似度加分（×4），失败减分（×3）；按记录轮做半衰。
-
-    成功半衰 50 轮、失败 20 轮（错误忘得更快）；时钟回溯不减不增，因子封顶 1。
-    """
+def _联想分(need, fid, 池, 时钟=None, 差分尺=None):
+    """联想边分账：差分模式踩边用暂时得数，未踩才半衰；无尺才走旧固定折旧。"""
     时钟 = 衰减时钟 if 时钟 is None else 时钟
-    加 = 减 = 0.0
-    for 旧需求, why, 记录轮 in 池.get(fid, ()):
+    if 差分尺 is not None:
+        if 差分尺.get("α") is None or not math.isfinite(float(差分尺.get("α"))):
+            raise ValueError("联想差分α为空槽：UNKNOWN，不回退固定折旧")
+    加 = 减 = None
+    for 记录 in 池.get(fid, ()):
+        if isinstance(记录, dict):
+            旧需求, why, 记录轮, 态 = (记录.get("need") or "", 记录.get("why") or "",
+                                      int(记录.get("tick") or 0), 记录.get("差分"))
+        else:  # 旧测试与旧调用方的 (需求,理由,tick) 元组原样兼容
+            旧需求, why, 记录轮 = 记录
+            态 = None
         s = lex(need, 旧需求)
         if s <= 0.0:
             continue
         失败 = "失败" in why
         半衰 = 20.0 if 失败 else 50.0
-        过 = max(0, int(时钟) - int(记录轮))
-        因子 = 0.5 ** (过 / 半衰)
-        if 失败:
-            减 = max(减, s * 3.0 * 因子)
+        if 差分尺 is None:
+            过 = max(0, int(时钟) - int(记录轮))
+            因子 = 0.5 ** (过 / 半衰)
+            厚 = s * (3.0 if 失败 else 4.0) * 因子
         else:
-            加 = max(加, s * 4.0 * 因子)
-    return 加 - 减
+            if not 态:
+                raise ValueError("联想边缺少差分状态：UNKNOWN，不回退固定折旧")
+            if float(态["α"]) != float(差分尺["α"]):
+                raise ValueError("联想差分尺α与边状态不一致：UNKNOWN")
+            过 = max(0, int(时钟) - int(态["tick"]))
+            厚 = s * float(态["暂时得数"])
+            if 过 > 0:
+                # 只有本轮之后没再踩到，才沿原成功/失败半衰衰减。
+                厚 *= 0.5 ** (过 / 半衰)
+        if 失败:
+            值 = -厚
+            减 = 值 if 减 is None else max(减, 值)
+        else:
+            加 = 厚 if 加 is None else max(加, 厚)
+    return (0.0 if 加 is None else 加) - (0.0 if 减 is None else 减)
 
 
 def _边池():
@@ -1391,14 +1441,84 @@ def _macro_code(chain):
     return "\n".join(lines) + "\n", 宏名
 
 
-def assoc_note(need, fid, why, tick=0):
-    """写一条联想账（事件成功/事件失败）。同（需求,片段,理由）幂等。"""
-    key = hashlib.sha1(f"{need}|{fid}|{why}".encode("utf-8")).hexdigest()[:16]
+def assoc_id(need, fid, why):
+    return hashlib.sha1(f"{need}|{fid}|{why}".encode("utf-8")).hexdigest()[:16]
+
+
+def assoc_diff_state(aid):
+    """读取一条联想边的当前差分状态；没有状态返回 None。"""
     c = db()
-    n = c.execute("INSERT OR IGNORE INTO assoc VALUES(?,?,?,?,?,?)",
-                  (key, str(need)[:500], fid, str(why)[:200], int(time.time()),
-                   int(tick))).rowcount
-    c.commit(); c.close(); return n
+    row = c.execute("SELECT 期待,次数,α,初始期待,初始期待来源,扣形,得到,差,扣,暂时得数,新期待,tick "
+                    "FROM assoc_diff WHERE id=?", (str(aid),)).fetchone()
+    c.close()
+    if row is None:
+        return None
+    return {"id": str(aid), "期待": float(row[0]), "次数": int(row[1]), "α": float(row[2]),
+            "初始期待": float(row[3]), "初始期待来源": str(row[4] or ""), "扣形": str(row[5] or ""),
+            "得到": float(row[6]), "差": float(row[7]), "扣": float(row[8]),
+            "暂时得数": float(row[9]), "新期待": float(row[10]), "tick": int(row[11] or 0)}
+
+
+def assoc_note(need, fid, why, tick=0, 差分尺=None):
+    """写联想原件；差分模式逐边更新期待与厚度，同轮幂等，历史日志不覆盖。"""
+    key = assoc_id(need, fid, why)
+    if 差分尺 is None:
+        c = db()
+        n = c.execute("INSERT OR IGNORE INTO assoc VALUES(?,?,?,?,?,?)",
+                      (key, str(need)[:500], fid, str(why)[:200], int(time.time()),
+                       int(tick))).rowcount
+        c.commit(); c.close(); return n
+    if 差分尺.get("α") is None:
+        raise ValueError("联想差分α为空槽：UNKNOWN，不暗填演示值")
+    α = float(差分尺["α"])
+    if not math.isfinite(α):
+        raise ValueError("联想差分α必须为有限数")
+    if str(差分尺.get("扣形") or "") != "线性实验":
+        raise ValueError("联想差分扣形为空槽；只有显式线性实验可运行")
+    失败 = "失败" in str(why)
+    得到键 = "失败得到" if 失败 else "成功得到"
+    得到 = float(差分尺.get(得到键, -3.0 if 失败 else 4.0))
+    if not math.isfinite(得到):
+        raise ValueError("联想边得到必须为有限数")
+    c = db()
+    try:
+        old = c.execute("SELECT 期待,次数,初始期待,初始期待来源,tick FROM assoc_diff WHERE id=?",
+                        (key,)).fetchone()
+        本轮 = int(tick)
+        if old is not None and 本轮 < int(old[4] or 0):
+            raise ValueError("联想差分时钟倒退：拒绝覆盖新状态")
+        if old is not None and 本轮 == int(old[4] or 0):
+            return 0
+        if old is None:
+            if 差分尺.get("初始期待") is None or not str(差分尺.get("初始期待来源") or ""):
+                raise ValueError("联想边初始期待及独立来源必须显式给")
+            初始来源 = str(差分尺["初始期待来源"])
+            if 初始来源 == "LEGACY_WEIGHT":
+                raise ValueError("初始期待不得来自旧权")
+            期待 = 初始期待 = float(差分尺["初始期待"])
+            if not math.isfinite(期待):
+                raise ValueError("联想边初始期待必须为有限数")
+            次数 = 1
+        else:
+            期待, 初始期待, 初始来源 = float(old[0]), float(old[2]), str(old[3] or "")
+            次数 = int(old[1]) + 1
+        n = c.execute("INSERT OR IGNORE INTO assoc VALUES(?,?,?,?,?,?)",
+                      (key, str(need)[:500], fid, str(why)[:200], int(time.time()), 本轮)).rowcount
+        c.execute("UPDATE assoc SET tick=? WHERE id=?", (本轮, key))
+        差 = 得到 - 期待
+        扣 = 0.0 if 次数 <= 1 else -float(次数 - 1)
+        暂时 = 差 + 扣
+        新期待 = 期待 + α * 差
+        values = (key, 本轮, 期待, 次数, α, 初始期待, 初始来源, "线性实验",
+                  得到, 差, 扣, 暂时, 新期待)
+        c.execute("INSERT INTO assoc_diff_log VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
+        c.execute("INSERT OR REPLACE INTO assoc_diff VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (key, 新期待, 次数, α, 初始期待, 初始来源, "线性实验",
+                   得到, 差, 扣, 暂时, 新期待, 本轮))
+        c.commit()
+        return n
+    finally:
+        c.close()
 
 
 def assoc_count(prefix=""):
