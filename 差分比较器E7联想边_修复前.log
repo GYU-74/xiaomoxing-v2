@@ -1,0 +1,12 @@
+[未过] E7-1 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[未过] E7-2 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[未过] E7-3 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[未过] E7-4 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[未过] E7-5 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[通过] E7-6 {"旧0": 4.0, "旧50": 2.0}
+[未过] E7-7 {"异常": "TypeError: _联想分() got an unexpected keyword argument '差分尺'"}
+[未过] E7-8 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[未过] E7-9 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+[未过] E7-10 {"异常": "TypeError: assoc_note() got an unexpected keyword argument '差分尺'"}
+
+合计 通过 1 / 未过 9

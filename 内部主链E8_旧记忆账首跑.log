@@ -1,0 +1,11 @@
+[通过] CF0 门面可用：入流/读W/联想/注册视图/状态 {'状态': 0}
+Traceback (most recent call last):
+  File "/mnt/agents/output/TR_差分比较器内部主链与E8_20261230/_验收_场域记忆账.py", line 329, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/mnt/agents/output/TR_差分比较器内部主链与E8_20261230/_验收_场域记忆账.py", line 319, in main
+    账本部分()
+  File "/mnt/agents/output/TR_差分比较器内部主链与E8_20261230/_验收_场域记忆账.py", line 97, in 账本部分
+    判(abs(乙 - 甲) < 1e-9 and 调.get("调用次数") == 1,
+           ~~~^~~~
+TypeError: unsupported operand type(s) for -: 'NoneType' and 'NoneType'

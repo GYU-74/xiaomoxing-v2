@@ -1,0 +1,29 @@
+[1/26] exit=0 pass=20 fail=0 sec=7.0 _验收_差分比较器内部主链与E8.py
+[2/26] exit=0 pass=21 fail=0 sec=23.2 _验收_差分比较器生产主链接入.py
+[3/26] exit=0 pass=14 fail=0 sec=5.1 _验收_差分比较器接入.py
+[4/26] exit=0 pass=17 fail=0 sec=5.9 _验收_差分比较器定义校正与记忆边.py
+[5/26] exit=0 pass=11 fail=0 sec=3.8 _验收_门一记忆因果跨层槽位.py
+[6/26] exit=0 pass=5 fail=0 sec=0.8 _验收_门一宿主分权与锚档.py
+[7/26] exit=0 pass=2 fail=0 sec=1.0 _验收_门一占优序落账.py
+[8/26] exit=0 pass=10 fail=0 sec=5.5 _验收_门一外部权父闸停止.py
+[9/26] exit=0 pass=23 fail=0 sec=4.7 _验收_完整事件链外部入流.py
+[10/26] exit=0 pass=10 fail=0 sec=30.2 _验收_址箱排列答案.py
+[11/26] exit=0 pass=18 fail=0 sec=5.7 _验收_醒后址箱.py
+[12/26] exit=0 pass=24 fail=0 sec=7.1 _验收_门一真token与动态预算.py
+[13/26] exit=0 pass=12 fail=0 sec=3.8 _验收_场域token权.py
+[14/26] exit=0 pass=16 fail=0 sec=22.9 _验收_一键训练接口.py
+[15/26] exit=0 pass=21 fail=0 sec=1.1 _验收_场域太阳轻梦自主推演.py
+[16/26] exit=0 pass=0 fail=0 sec=0.8 _验收_场域并列式维.py
+[17/26] exit=0 pass=6 fail=0 sec=6.3 _验收_场域窗口住户.py
+[18/26] exit=0 pass=28 fail=0 sec=55.1 _验收_场域记忆账.py
+[19/26] exit=0 pass=20 fail=0 sec=1.7 _验收_太阳同权同类情感演绎.py
+[20/26] exit=0 pass=16 fail=0 sec=6.8 _验收_弱权连续梦投影.py
+[21/26] exit=0 pass=12 fail=0 sec=6.0 _验收_总线_全扫与分案.py
+[22/26] exit=0 pass=0 fail=0 sec=4.9 _验收_接口总线.py
+[23/26] exit=0 pass=12 fail=0 sec=2.2 _验收_差分比较器E7联想边.py
+[24/26] exit=0 pass=16 fail=0 sec=4.8 _验收_场域回归.py
+[25/26] exit=0 pass=4 fail=0 sec=2.2 _验收_场域时钟传参.py
+[26/26] exit=0 pass=0 fail=0 sec=73.9 _实测_TR真实课本自由展开.py
+TOTAL_EXIT 26 / 26 PASS 338 FAIL 0
+COUNT_PARSE_FIX _验收_场域并列式维.py: 0→7（原日志为“合计 通过 7，未过 0”）；最终执行摘要已按 slash／中文逗号两种格式重解析。
+FINAL_TOTAL_EXIT 26 / 26 PASS 345 FAIL 0

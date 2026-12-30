@@ -1,0 +1,23 @@
+=== 关二令·接口总线验收 ===
+  cwd: /tmp/TR_门一外部权父闸停止_干净候选_Zdn9Q3/TR_门一外部权父闸停止施工_20261229
+  步骤1: 总线配置已写（副本内）
+  步骤2: 服务已启 http://127.0.0.1:4567
+
+=== 关二令·结果 ===
+  ✅ 3a /route-table -> HTTP 200
+  ✅ 3b /port -> HTTP 200
+  ✅ 3c /audit -> HTTP 200
+  ✅ 3d /overview -> HTTP 200
+  ✅ 3e /quota -> HTTP 200
+  ✅ 3f body带token拒 -> HTTP 401
+  ✅ 3g 无token头拒 -> HTTP 401
+  ✅ 3h 正确token放 -> HTTP 200
+  ✅ 3i 审计落盘 -> HTTP 200
+  ✅ 3j 读档无令牌拒 -> HTTP 401
+  ✅ 3k 配置无令牌拒 -> HTTP 401
+  ✅ 3l 读档穿越拒 -> HTTP 403
+  ✅ 3m 日志穿越拒 -> HTTP 400
+  ✅ 3n URL令牌拒 -> HTTP 401
+  ✅ 3o 1MB上限 -> HTTP 413
+  总判: 全过
+rc=0
