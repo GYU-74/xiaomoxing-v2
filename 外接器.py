@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 if _BASE not in sys.path:
@@ -299,6 +300,67 @@ def _改代码(请求, cfg):
     return {"文": "已改 %s：替换 %d 处" % (p, 处), "证据": [p], "产物": p}
 
 
+def _接口表路(cfg):
+    return os.path.join(str(cfg.get("目录") or "."), "输出", "自制接口.json")
+
+
+def _载接口表(cfg):
+    try:
+        d = json.load(open(_接口表路(cfg), encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _存接口表(cfg, 表):
+    p = _接口表路(cfg)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    _原子写(p, json.dumps(表, ensure_ascii=False, indent=2))
+
+
+def _造接口(请求, cfg):
+    """造接口：<名>|||<代码（要含 main(请求)>）。先过语法闸，再进注册表。
+
+    这是「给它权限自己造接口」的落点：造出来的接口就是清单里的一条，
+    往后与内置工具同一条路调用；造不造、谁批，由调用方（大法院判词＋执行闸）定。
+    """
+    名, _, 码 = str(请求 or "").partition("|||")
+    名, 码 = 名.strip(), 码
+    if not 名 or not 码.strip():
+        return {"文": "格式：造接口：<名>|||<代码，里面要有 main(请求)>", "证据": []}
+    try:
+        compile(码, "<自制接口:%s>" % 名, "exec")
+    except SyntaxError as e:
+        return {"文": "语法没过，不注册：%s" % e, "证据": [名]}
+    表 = _载接口表(cfg)
+    表[名] = {"代码": 码, "时": time.strftime("%Y-%m-%dT%H:%M:%S"),
+              "来源": "模型自造"}
+    _存接口表(cfg, 表)
+    return {"文": "已造接口 %s（%d 字，含 main：%s）" % (名, len(码), "是" if "def main" in 码 else "否"),
+            "证据": ["自制接口:" + 名], "产物": _接口表路(cfg)}
+
+
+def _用接口(请求, cfg):
+    """用接口：<名>|||<请求内容>。自制接口与内置工具同一条路，出错只回原因。"""
+    名, _, 入 = str(请求 or "").partition("|||")
+    名 = 名.strip()
+    表 = _载接口表(cfg)
+    if 名 not in 表:
+        return {"文": "没有这个自制接口：%s" % 名, "证据": []}
+    g = {}
+    try:
+        exec(表[名]["代码"], g)
+        f = g.get("main")
+        if not callable(f):
+            return {"文": "接口 %s 里没有 main(请求)，没法调" % 名, "证据": ["自制接口:" + 名]}
+        果 = f(入.strip())
+    except Exception as e:
+        return {"文": "接口 %s 跑挂了：%s: %s" % (名, type(e).__name__, e), "证据": ["自制接口:" + 名]}
+    if isinstance(果, dict):
+        return 果
+    return {"文": str(果), "证据": ["自制接口:" + 名]}
+
+
 注册("读文件", _读文件, 描述="读一个文本文件并返回全文；相对路径以数据目录为根。",
   开=True)
 注册("写文件", _写文件, 描述="把内容写入文件（请求：路径|||内容）；相对路径以数据目录为根。",
@@ -308,6 +370,10 @@ def _改代码(请求, cfg):
 注册("列目录", _列目录, 描述="列目录内容与大小；相对路径以数据目录为根。", 开=True)
 注册("执行命令", _执行命令, 描述="跑一条 shell 命令并返回退出码与输出；工作目录是数据目录。",
   开=True)
+注册("造接口", _造接口,
+    描述="把模型自己写的代码装成接口（请求：名字|||代码，代码里要有 main(请求)）；先过语法闸。",
+    开=True)
+注册("用接口", _用接口, 描述="调用一个自制接口（请求：名字|||请求内容）。", 开=True)
 注册("图像", _图像, 描述="对本地图片做场外分解，返回五维摘要（不是语义识别）。",
     模态="图", 维=["字", "码", "色", "声", "构"], 开=False)
 注册("搜索", _搜索, 描述="搜索公开网页，返回标题、摘要与 URL；摘要不能替代正文。",

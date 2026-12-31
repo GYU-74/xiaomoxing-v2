@@ -1328,6 +1328,8 @@ def _可回证(名, 请求):
         return True
     if 名 == "搜索":          # 搜索的结果当场读得回（材料文本），算可回证
         return True
+    if 名 in ("造接口", "用接口"):   # 造出来的代码当场读得回、可审、可删；调用结果也是当场可见
+        return True
     if not 段:
         return False
     p = 段 if os.path.isabs(段) else os.path.join(DATA, 段)
@@ -1717,7 +1719,9 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式=
                   ("写文件", "我先写进去"),
                   ("改代码", "我先改这个文件"),
                   ("列目录", "我先看看目录里有什么"),
-                  ("执行命令", "我先跑一下这条命令"))
+                  ("执行命令", "我先跑一下这条命令"),
+                  ("造接口", "我先把它写成接口"),
+                  ("用接口", "我先调一下这个接口"))
         for 名, 说 in 工具表:
             for 冒 in ("：", ":"):
                 if text.strip().startswith(名 + 冒):
