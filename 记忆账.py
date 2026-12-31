@@ -2338,6 +2338,16 @@ class 记忆账:
         原 = str(式 or "").strip()
         if not 原:
             return {"状态": "UNKNOWN", "原因": "空式", "式": 原}
+        # 字词没有权属：进空间时字词已经换成浮点，｛5+6+7+6｝ 只是把这几笔当场加起来，
+        # 记在那个名字下面（事态权值｛…｝），不查账、不借维。
+        直 = {}
+        for m in re.finditer(r"([^\s＞<＝=+\-*｛｝]+)\s*[｛{]([^{}]*)[｝}]", 原):
+            名 = m.group(1).strip()
+            内 = m.group(2)
+            数 = [float(t.replace(" ", "")) for t in re.findall(r"[+\-]?\s*\d+(?:\.\d+)?", 内)]
+            if 数:
+                直[名] = (sum(数), 0, "括号和：%s" % 内.strip())
+        原 = re.sub(r"[｛{][^{}]*[｝}]", "", 原).strip()
         头 = re.split(r"[＞<]", 原, maxsplit=1)
         标, 主 = "", 原
         if len(头) == 2 and 头[0].strip() and not re.search(r"\d|\*", 头[0]):
@@ -2354,7 +2364,7 @@ class 记忆账:
                 if not 名:
                     值 += (float(系) if 号 != "-" else -float(系))
                     continue
-                记 = self.借维(名)
+                记 = 直.get(名) or self.借维(名)
                 if 记 is None:
                     缺.append(名)
                     continue
@@ -2364,6 +2374,9 @@ class 记忆账:
         if 缺:
             return {"状态": "UNKNOWN", "原因": "维没借到值：" + "、".join(sorted(set(缺))),
                     "式": 原, "各段": 算, "标": 标}
+        if not 算:
+            return {"状态": "UNKNOWN", "原因": "式里没有可算的项（括号里既无数值也无借得到的维）",
+                    "式": 原, "标": 标}
         if len(算) == 1:
             return {"状态": "READY", "标": 标, "符": "=", "各段": 算,
                     "差": 算[0]["值"], "式": 原}
