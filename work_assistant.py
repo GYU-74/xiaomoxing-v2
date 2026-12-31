@@ -47,7 +47,7 @@ def tool_specs(allow_build=False):
            {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 10}}, ["query"]),
         fn("knowledge_search", "搜索已导入的本机教材/知识库，返回命中片段及来源。",
            {"query": {"type": "string"}, "top": {"type": "integer", "minimum": 1, "maximum": 6}}, ["query"]),
-        fn("runtime_status", "读取本机接口总线和细胞生态运行的只读状态；不会启动、停止或推进运行。", {}),
+        fn("runtime_status", "读取本机接口总线和唯一记忆账的只读状态；不会启动、停止或推进训练。", {}),
         fn("list_connections", "列出仓库/云盘连接名称、类型、启用状态和脱敏主机；不返回任何凭据。", {}),
         fn("training_runs", "列出最近本地训练运行及状态、adapter 是否存在；不会启动或停止训练。",
            {"limit": {"type": "integer", "minimum": 1, "maximum": 10}}),

@@ -79,7 +79,7 @@ def helper_path(filename: str) -> Path:
 def ensure_data_files() -> str:
     """首次使用新数据目录时复制默认知识库，并生成空令牌配置。
 
-    已存在的用户清单、原件和索引绝不覆盖；源式 01/02/03 仍从资源目录读取。
+    已存在的用户清单、原件和索引绝不覆盖；纯局部主件与多模态工具从资源目录读取。
     """
     target = data_dir()
     source = resource_dir()

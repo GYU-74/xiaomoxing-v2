@@ -7,7 +7,7 @@
   入流(文, 源, 权, 维)  唯一写入口：追加日志 + 推进一拍（共积当场把 学习率×权 加进 W）
   读W(文)               唯一读入口：从 W 与活断言现算 权/对/印证/源/态/拍
   联想(文)              关联视图：按 共享分子对条数 → 最强对权 → 拍号 逐维占优，不合成总分
-  注册视图(名, 取数)     把 句权 / mem_react / 证据边 这类读者挂成视图，只读不写重要性
+  注册视图(名, 取数)     把句权、证据边这类读者挂成视图，只读不写重要性
 
 不设权的上下限：入多少就记多少，不夹到 20–3000，也不设上限常数；权只由既有律条
 （睡窗衰、印证、晋升、修剪）改变。日志 `记忆账.jsonl` 是可读的唯一正本，起机逐行
@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import copy
+import ast
 import hashlib
 import json
 import re
@@ -24,18 +25,149 @@ import os
 import threading
 import time
 
+from token计量 import 耗token, 计量值, 计量值批量, 状态 as token计量状态
+
 # 不设条目上限：联想视图保留全部入流索引（与日志同序，不截断）。
 # 快照触发不设固定阈值：行数比上次快照翻倍才落一次（1,2,4,8…自缩放）。
 
+# 公开读数只有新差分主链；旧固定折旧、旧权适配和None/False对照入口已删除。
+_差分参数省略 = object()
 
-def 耗token(文):
-    """消耗的 token 量：非空白字符数（判据 DP）。
 
-    权不再一律 1.0：入流不显式给权时，权就取这条事件实际消耗的 token 量——
-    普通一句几个字就是几个，编程/长信/带满上下文的一轮成百上千，谁耗得多谁权重高。
-    没有 tokenizer，用字符计数当 token 计量，不加换算系数（零新常数）。
-    """
-    return float(sum(1 for ch in str(文 or "") if not ch.isspace()))
+def 默认差分尺():
+    return {"期待口径": "上一回暂时得数", "扣形": "线性实验",
+            "初始期待来源": "TA_2026-12-30_新事第一回为0",
+            "记忆边差分": True,
+            "E8借路": True, "默认来源": "2026-12-31_纯局部激活新链",
+            # 扣上界是绝对扣量上限；None／UNKNOWN＝TA 未裁，现码不暗设闸。
+            "扣上界": None, "期待跟随上一回暂时得数": True,
+            # 负值回写／同类传导／联想边／出箱转向统一实验闸，默认关。
+            "负值实验": False}
+
+
+def 差分控制(尺):
+    """校验差分控制槽；未裁的上界和未给的替代公式都不得暗填。"""
+    if not isinstance(尺, dict):
+        raise ValueError("差分尺不是字典")
+    口径 = str(尺.get("期待口径") or "上一回暂时得数")
+    跟随 = 尺.get("期待跟随上一回暂时得数", True)
+    if not isinstance(跟随, bool):
+        raise ValueError("期待跟随上一回暂时得数必须是布尔开关")
+    if 口径 == "上一回暂时得数" and not 跟随:
+        raise ValueError("期待跟随实验已关闭，但TA未给关闭后的期待公式；UNKNOWN")
+    原上界 = 尺.get("扣上界")
+    未裁 = 原上界 is None or (isinstance(原上界, str) and 原上界.strip().upper() == "UNKNOWN")
+    if 未裁:
+        上界 = None
+    else:
+        if isinstance(原上界, bool):
+            raise ValueError("扣上界必须是非负有限数或UNKNOWN")
+        try:
+            上界 = float(原上界)
+        except (TypeError, ValueError):
+            raise ValueError("扣上界必须是非负有限数或UNKNOWN")
+        if not math.isfinite(上界) or 上界 < 0.0:
+            raise ValueError("扣上界越界：必须是非负有限数")
+    return {"期待口径": 口径, "期待跟随上一回暂时得数": 跟随,
+            "扣上界": 上界, "扣上界状态": "UNKNOWN" if 上界 is None else "READY",
+            "扣行为": ("无上界、每回−1" if 上界 is None else
+                     "绝对扣量不超过%s；线性部分每回−1" % 上界),
+            "正负边界": "本参数只限制负向重复扣的绝对量，不是暂时得数正数上界"}
+
+
+def 线性重复扣(第几回, 又看到了=True, 扣形="线性实验", 扣上界=None):
+    """重复扣与负向事件分账；上界只截绝对扣量，不改得到、差或期待。"""
+    if not 又看到了:
+        return 0.0
+    if str(扣形 or "") != "线性实验":
+        raise ValueError("扣形仍为空槽；只有显式linear/线性实验可运行")
+    第几回 = int(第几回)
+    量 = 0.0 if 第几回 <= 1 else float(第几回 - 1)
+    if 扣上界 is not None:
+        量 = min(量, float(扣上界))
+    return -量
+
+
+def _负值实验参数(尺):
+    """实验参数全齐才允许写；系数非负、阈值非正，拒绝负反馈被反向写成奖励。"""
+    原 = 尺.get("负值实验", False) if isinstance(尺, dict) else False
+    if 原 is None or 原 is False:
+        return {"开启": False}
+    if not isinstance(原, dict):
+        raise ValueError("负值实验必须是False或参数字典")
+    开 = 原.get("开启", False)
+    if not isinstance(开, bool):
+        raise ValueError("负值实验.开启必须是布尔开关")
+    if not 开:
+        return {"开启": False}
+    作用量 = str(原.get("作用量") or "")
+    if 作用量 not in ("重复扣", "暂时得数"):
+        raise ValueError("负值实验缺作用量：只能显式选重复扣或暂时得数")
+    出 = {"开启": True, "作用量": 作用量,
+          "取样问": str(原.get("取样问") or "")}
+    for k in ("自身权系数", "同类权系数", "联想边系数"):
+        v = 原.get(k)
+        if isinstance(v, bool) or v is None:
+            raise ValueError("负值实验缺%s或类型错误" % k)
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise ValueError("负值实验%s不是数值" % k)
+        if not math.isfinite(v) or v < 0.0:
+            raise ValueError("负值实验%s越界：必须是非负有限数" % k)
+        出[k] = v
+    阈 = 原.get("出箱阈值")
+    if isinstance(阈, bool) or 阈 is None:
+        raise ValueError("负值实验缺出箱阈值或类型错误")
+    try:
+        阈 = float(阈)
+    except (TypeError, ValueError):
+        raise ValueError("负值实验出箱阈值不是数值")
+    if not math.isfinite(阈) or 阈 > 0.0:
+        raise ValueError("负值实验出箱阈值越界：必须是非正有限数")
+    出["出箱阈值"] = 阈
+    return 出
+
+
+def _解析差分尺(尺):
+    if 尺 is _差分参数省略:
+        return 默认差分尺()
+    if 尺 is None or 尺 is False:
+        raise ValueError("旧None/False固定折旧对照入口已删除；纯局部新版只接受差分尺字典")
+    if not isinstance(尺, dict):
+        raise ValueError("差分尺只能是省略或字典；没有旧对照回退")
+    return copy.deepcopy(尺)
+
+
+def 耗量(文):
+    """内部权计量：真 token READY 才用真值；UNKNOWN 只走显式标记的字符代理。"""
+    return 计量值(文)[0]
+
+
+def 耗量批量(文们):
+    """整批共享一次资产状态与数值缓存，避免每条事件重复读配置。"""
+    return [x[0] for x in 计量值批量(文们)]
+
+
+def _计量账(显式=False):
+    """把本次权的计量口径写进日志；重放只读旧权，绝不用新分词器改写历史。"""
+    if 显式:
+        return {"权计量": "显式权"}
+    st = token计量状态()
+    return {"权计量": "真token" if st.get("可用") else "非空白字符代理（不是token）",
+            "token状态": st.get("状态", "UNKNOWN"),
+            "token来源": st.get("token_source", "UNKNOWN"),
+            "计量原因": st.get("原因", "")}
+
+
+def _规范预算(top):
+    """None＝不截断；非负整数＝调用方／法院当次明确给出的预算。"""
+    if top is None:
+        return None
+    n = int(top)
+    if n < 0:
+        raise ValueError("候选预算不能为负")
+    return n
 
 
 def _规维(反馈):
@@ -61,24 +193,30 @@ def _是锁(源, 题):
     return str(源 or "") in 锁源 or any(str(题 or "").startswith(p) for p in 锁题前缀)
 
 
-def _占优(新维, 新权, 旧维, 旧权):
-    """判据 CZ：逐维不等式占优（每维≥且至少一维>）；两边都无维时以权为唯一维。
-
-    与场域并列层同一语义，不合成总分；平手（全维相等）不算赢。
-    """
-    新维 = 新维 or {}
-    旧维 = 旧维 or {}
+def _占优明细(新维, 新权, 旧维, 旧权):
+    """返回逐维关系，不把多维压成标量；两边都无维时沿用权作为唯一维。"""
+    新维 = _规维(新维)
+    旧维 = _规维(旧维)
     if not 新维 and not 旧维:
-        return float(新权) > float(旧权)
-    严 = False
-    for k in set(新维) | set(旧维):
+        新维, 旧维 = {"权": float(新权)}, {"权": float(旧权)}
+    逐维 = []
+    强 = 劣 = False
+    for k in sorted(set(新维) | set(旧维)):
         a = float(新维.get(k, 0.0) or 0.0)
         b = float(旧维.get(k, 0.0) or 0.0)
-        if a < b:
-            return False
-        if a > b:
-            严 = True
-    return 严
+        序 = ">" if a > b else ("<" if a < b else "=")
+        强 = 强 or a > b
+        劣 = 劣 or a < b
+        逐维.append({"维": k, "新": a, "旧": b, "序": 序})
+    序 = ("互有胜负" if 强 and 劣 else
+          "占优" if 强 else
+          "被占优" if 劣 else "并列")
+    return {"序": 序, "逐维": 逐维, "严格维": [x["维"] for x in 逐维 if x["序"] == ">"]}
+
+
+def _占优(新维, 新权, 旧维, 旧权):
+    """判据 CZ：每维≥且至少一维>才占优；互有胜负与平手都不算赢。"""
+    return _占优明细(新维, 新权, 旧维, 旧权)["序"] == "占优"
 
 
 def sha16(文):
@@ -88,6 +226,165 @@ def sha16(文):
 def 自动题(文):
     """一条文本一个题：同一句重复入流落进同一题，印证才有处可加。"""
     return "文:" + sha16(文)[:12]
+
+
+# 完整事件链：链身份把跨题、跨拍、内外部子事件连成一事；并列式仍按“题＋拍”各自成维。
+# 原件只保存用户／工具带来的原文与来源，不用模型自产答替代它。
+事件关系字段 = ("链", "父文", "根", "关系", "检索词", "证据", "原件",
+               "差分得到", "差分得到来源", "E8借路",
+               "数值式", "数值结果", "数值动作", "思考过程", "思考过程段", "压缩ID")
+
+数值动作们 = ("引用", "反驳", "询问", "实践")
+
+
+def 实算数值式(式):
+    """只算数字、括号与四则运算；原式照存，解析副本才归一全角符号。"""
+    原式 = str(式 or "").strip()
+    if not 原式:
+        raise ValueError("数值式不能为空")
+    if "=" in 原式 or "＝" in 原式:
+        raise ValueError("数值式不写等号")
+    if len(原式) > 4096:
+        raise ValueError("数值式超过本次解析资源上限")
+    析式 = 原式.translate(str.maketrans({"＋": "+", "－": "-", "×": "*", "÷": "/",
+                                      "（": "(", "）": ")"}))
+    if not re.fullmatch(r"[0-9+\-*/().\s]+", 析式):
+        raise ValueError("数值式只准含数字、括号和四则运算")
+    try:
+        树 = ast.parse(析式, mode="eval")
+    except (SyntaxError, ValueError) as e:
+        raise ValueError("数值式语法无效") from e
+    if sum(1 for _ in ast.walk(树)) > 256:
+        raise ValueError("数值式节点超过本次解析资源上限")
+
+    def 算(n):
+        if isinstance(n, ast.Expression):
+            return 算(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            try:
+                v = float(n.value)
+            except OverflowError as e:
+                raise ValueError("数值式数字必须有限") from e
+        elif isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+            v = 算(n.operand)
+            v = v if isinstance(n.op, ast.UAdd) else -v
+        elif isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            a, b = 算(n.left), 算(n.right)
+            if isinstance(n.op, ast.Add):
+                v = a + b
+            elif isinstance(n.op, ast.Sub):
+                v = a - b
+            elif isinstance(n.op, ast.Mult):
+                v = a * b
+            else:
+                if b == 0.0:
+                    raise ValueError("数值式不能除零")
+                v = a / b
+        else:
+            raise ValueError("数值式拒绝变量、函数、等号及四则运算以外语法")
+        if not math.isfinite(v):
+            raise ValueError("数值式结果必须有限")
+        return float(v)
+
+    return 原式, 算(树)
+
+
+def _规范数值元数据(式, 结果, 动作):
+    原式, 实算 = 实算数值式(式)
+    动作 = str(动作 or "").strip()
+    if 动作 not in 数值动作们:
+        raise ValueError("数值动作只能是引用、反驳、询问、实践")
+    if 结果 is None or float(结果) != 实算:
+        raise ValueError("数值结果必须等于原式实算结果")
+    return {"数值式": 原式, "数值结果": 实算, "数值动作": 动作}
+
+
+def _数值签名(d):
+    if not any(d.get(k) is not None for k in ("数值式", "数值结果", "数值动作")):
+        return ""
+    return "|数值=" + sha16(json.dumps(_规范数值元数据(
+        d.get("数值式"), d.get("数值结果"), d.get("数值动作")),
+        ensure_ascii=False, sort_keys=True))
+
+
+def _规思考数串(数串):
+    if isinstance(数串, (str, bytes)):
+        raise ValueError("思考过程必须是浮点数串，不是文本或算式")
+    try:
+        原 = list(数串)
+    except TypeError as e:
+        raise ValueError("思考过程必须是浮点数串") from e
+    if not 原:
+        raise ValueError("思考过程数串不能为空")
+    出 = []
+    for v in 原:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError("思考过程逐项必须是数值")
+        v = float(v)
+        if not math.isfinite(v):
+            raise ValueError("思考过程逐项必须有限")
+        出.append(v)
+    return 出
+
+
+def _规思考段(段):
+    出 = []
+    for 项 in (段 or []):
+        if isinstance(项, dict):
+            数串 = _规思考数串(项.get("数串"))
+            格 = {"来源": str(项.get("来源") or "外挂程序浮点数串"), "数串": 数串}
+            if 项.get("拍") is not None:
+                格["拍"] = int(项.get("拍"))
+        else:
+            格 = {"来源": "外挂程序浮点数串", "数串": _规思考数串(项)}
+        出.append(格)
+    return 出
+
+
+def _事件关系字段(d, 链=None):
+    d = d if isinstance(d, dict) else {}
+    出 = {}
+    链v = str(链 or d.get("链") or "").strip()
+    if 链v:
+        出["链"] = 链v
+    for k in ("父文", "关系", "检索词", "原件", "差分得到来源", "压缩ID"):
+        v = str(d.get(k) or "").strip()
+        if v:
+            出[k] = v
+    if d.get("差分得到") is not None:
+        出["差分得到"] = float(d.get("差分得到"))
+    if isinstance(d.get("E8借路"), dict):
+        出["E8借路"] = copy.deepcopy(d.get("E8借路"))
+    if any(d.get(k) is not None for k in ("数值式", "数值结果", "数值动作")):
+        出.update(_规范数值元数据(d.get("数值式"), d.get("数值结果"), d.get("数值动作")))
+    段 = d.get("思考过程段")
+    if not 段 and d.get("思考过程") is not None:
+        段 = [{"来源": "外挂程序浮点数串", "数串": d.get("思考过程")}]
+    if (not 段 and isinstance(d.get("E8借路"), dict)
+            and d["E8借路"].get("状态") == "READY"
+            and d["E8借路"].get("借来系数") is not None):
+        段 = [{"来源": "E8借路前例系数", "数串": d["E8借路"].get("借来系数")}]
+    if 段:
+        出["思考过程段"] = _规思考段(段)
+        出["思考过程"] = [v for x in 出["思考过程段"] for v in x["数串"]]
+    if bool(d.get("根")):
+        出["根"] = True
+    证据 = [str(x) for x in (d.get("证据") or []) if str(x).strip()]
+    if 证据:
+        出["证据"] = 证据
+    return 出
+
+
+def _贴事件关系(a, d):
+    """关系随活断言走；实时、日志重放和快照恢复都调用同一口径。"""
+    for k, v in _事件关系字段(d).items():
+        try:
+            setattr(a, k, copy.deepcopy(v))
+        except Exception:
+            try:
+                a.__dict__[k] = copy.deepcopy(v)
+            except Exception:
+                pass
 
 
 # 判据 DT5：槽从句子自己长出来（《X》＝作品、Y主演＝演员、Y改编＝改编、Y写过＝作者）。
@@ -146,21 +443,46 @@ class 记忆账:
         # 边靠踩：每条分子对的“最后被踩的拍”与反向索引（分子 → 键）。
         # 没被踩的边按 学习率/上限 折现（用一式已有常数，零新常数）——梦写的一笔没人跟踩就淡掉。
         self.踩拍 = {}
+        # 每条分子对的原始踩边史：只从唯一事件日志重建，不另造事实或固定状态。
+        self.边踩史 = {}
+        # 每条原事件只在这里登记一次，供 E8 重放事件级暂时得数；不是另一份正本。
+        self.事件史 = []
+        # 可重建倒排视图：文→该文事件史、事件签→是否已收；读取不再扫整条事件史。
+        self.事件史含 = {}
+        self._事件签含 = set()
         self.含 = {}
         # 判据 DU2：点亮只许碰倒排，不许每次遍历全部活断言。
         # 分子→对键由 `含` 建；这里补两张反向视图：对键→文、文→断言（缓只追加，按尾增量补）。
         # 都是视图：丢了按日志重放重建，不是另一份账，不写盘。
         self.对2文 = {}
         self.文断 = {}
+        self.事件断 = {}
+        self.题断 = {}
+        self.源断 = {}
+        self._奖励含 = {}
         self._文断尾 = 0
+        # 思考数串倒排：(长度, 坐标, 浮点值)→event_id。查询只读同长坐标及相邻 ULP 地址。
+        # 覆盖事件可留陈旧地址，但命中后会按原断言当前态复核，绝不借旧数串复活。
+        self._思考倒排 = {}
+        self._思考索引重建数 = 0
+        # 已执行的负值实验只作幂等视图；起机扫唯一日志重建，不是另一份权账。
+        self._负值实验IDs = set()
+        # 梦投影倒排只是可重建视图：分子／对 →（梦，原事件），查询不遍历记忆全库。
+        self._梦倒排 = {}
+        self._梦册 = {}
+        self._梦进度 = {}
+        self._梦尾 = {}
         # 判据 DT5：槽倒排（槽:值 → 文）。槽从句子自己长，维数不设上限，不预定义维表。
         self.槽含 = {}
+        # 完整事件链倒排：链 → 文；读取只取该链，不扫描 Source 或全库。
+        self.链含 = {}
         # 判据 DU3：职衔账（第三本账，与权分家）。只由「授衔事件」改，普通 ΔW 动不了它。
         self.职衔表 = {}
         self.职衔锁 = threading.RLock()
         # 事件签名去重：反复说同一句话只是“调用”，不算新事件，不该涨权。
         # 签名 = 文|题|极|源（带源：榜样说的与真人说的算两个事件）。
         self.已见事件 = set()
+        self.压缩事件 = {}      # 压缩ID → 已入唯一账原行；只由日志／快照重建，不是第二份账
         self.已见维 = {}        # 签 → 已展开的维合计（判据 DR：追加要求就往上加，不覆盖）
         self.调用数 = {}
         self.入流总数 = 0
@@ -186,7 +508,13 @@ class 记忆账:
                 with open(self.快照, encoding="utf-8") as f:
                     s = json.load(f)
                 if (0 <= int(s.get("日志行数", -1)) <= 总行
-                        and int(s.get("维版", 0)) == 1):
+                        and int(s.get("维版", 0)) == 1
+                        and int(s.get("太阳版", 0)) == 1
+                        and int(s.get("轻梦版", 0)) == 1
+                        and int(s.get("投影版", 0)) == 1
+                        and int(s.get("演绎版", 0)) == 1
+                        and int(s.get("址箱版", 0)) == 1
+                        and int(s.get("事件链版", 0)) == 1):
                     self._恢复(s)
                     起 = int(s["日志行数"])
                     self._末快照 = 起
@@ -196,29 +524,90 @@ class 记忆账:
             self.入流总数 = 0
         self._重放到尾(起)
         self._建索引()                        # 联想是视图：全量索引，不截断，不影响账
+        self._补文断()
+        self._重建思考索引()                  # 只在起机重建；运行中增量挂接，查询不全扫
         self.已写行数 = 总行
 
     def _重放到尾(self, 起=0):
+        """重放尾段；同一拍号的连续工作行必须按并列式同拍恢复。
+
+        旧实现逐行一拍，会把 live 的一批并列事件拆成不同拍，进而改变事件 ID、
+        太阳身份与轻梦择路。睡拍始终单独成拍，不与工作行合并。
+        """
         if not os.path.isfile(self.日志):
             return
+        行们 = []
         with open(self.日志, encoding="utf-8") as f:
             for i, 行 in enumerate(f):
-                if i < 起:
-                    continue
-                行 = 行.strip()
-                if not 行:
+                if i < 起 or not 行.strip():
                     continue
                 try:
-                    d = json.loads(行)
-                    self._一拍(d)
+                    行们.append(json.loads(行))
                 except Exception:
                     continue
-                self.入流总数 += 1
+        i = 0
+        while i < len(行们):
+            d = 行们[i]
+            if str(d.get("类") or "") == "权变":
+                self._应用权变(d)
                 self.重放行数 += 1
+                i += 1
+                continue
+            if str(d.get("类") or "") == "边权变":
+                self._应用边权变(d)
+                self.重放行数 += 1
+                i += 1
+                continue
+            if str(d.get("类") or "") == "址箱实验出箱":
+                self._应用实验出箱(d)
+                self.重放行数 += 1
+                i += 1
+                continue
+            if str(d.get("类") or "") == "思考过程":
+                self._应用思考过程(d)
+                self.重放行数 += 1
+                i += 1
+                continue
+            if str(d.get("类") or "") == "睡拍":
+                self._一拍(d)
+                self.重放行数 += 1
+                i += 1
+                continue
+            组 = [d]
+            try:
+                同拍 = int(d.get("拍", 0) or 0)
+            except (TypeError, ValueError):
+                同拍 = 0
+            j = i + 1
+            while 同拍 > 0 and j < len(行们):
+                后 = 行们[j]
+                if str(后.get("类") or "") in ("睡拍", "权变", "边权变", "址箱实验出箱", "思考过程"):
+                    break
+                try:
+                    后拍 = int(后.get("拍", 0) or 0)
+                except (TypeError, ValueError):
+                    后拍 = 0
+                if 后拍 != 同拍:
+                    break
+                组.append(后)
+                j += 1
+            if len(组) > 1 or d.get("并列入流"):
+                self._一拍多(组)
+            else:
+                self._一拍(d)
+            self.入流总数 += len(组)
+            self.重放行数 += len(组)
+            i = j
 
     def _建索引(self):
         """扫日志重建联想视图（只读文本、拍、源；不算权，不进账）。"""
         self.索引 = {}
+        self.链含 = {}
+        self.边踩史 = {}
+        self.事件史 = []
+        self.事件史含 = {}
+        self._事件签含 = set()
+        self._负值实验IDs = set()
         self.职衔表 = {}    # 判据 DU3：职衔视图随日志重放重建（不是另一份账）
         if not os.path.isfile(self.日志):
             return
@@ -231,6 +620,10 @@ class 记忆账:
                     d = json.loads(行)
                 except Exception:
                     continue
+                if str(d.get("实验ID") or ""):
+                    self._负值实验IDs.add(str(d.get("实验ID")))
+                if str(d.get("类") or "") in ("权变", "边权变", "址箱实验出箱", "思考过程"):
+                    continue                # 元数据改既有断言／址箱，不新增文本索引或入流次数
                 self._记索引(d, 计总数=False)
 
     def _恢复(self, s):
@@ -243,7 +636,13 @@ class 记忆账:
         宿.混册 = set(s.get("混册") or [])
         self.入流总数 = int(s.get("入流数", 0))
         for row in s.get("缓") or []:
-            a = 宿.造断言(**row)
+            基础 = {k: row.get(k) for k in ("文", "题", "极", "源", "权", "生",
+                                          "印证", "态", "合自", "判", "维", "事件类")}
+            a = 宿.造断言(**基础)
+            _贴事件关系(a, row)
+            压缩ID = str(getattr(a, "压缩ID", "") or "")
+            if 压缩ID:
+                self.压缩事件[压缩ID] = dict(row)
             宿.缓.append(a)
             宿.入账(a)
         宿.重排()
@@ -251,6 +650,13 @@ class 记忆账:
             盒 = mod.权盒(宿)
             盒.v = float(v)
             宿.W[k] = mod.Dot({"权": 盒})
+        # 太阳／待梦／梦境与 W 同属可恢复运行账；缺太阳版的旧快照不会走到这里。
+        宿.太阳账 = copy.deepcopy(s.get("太阳账") or [])
+        宿.待梦太阳 = [str(x) for x in (s.get("待梦太阳") or [])]
+        宿.梦境账 = copy.deepcopy(s.get("梦境账") or [])
+        宿.已梦太阳 = set(str(x) for x in (s.get("已梦太阳") or []))
+        宿.址箱 = copy.deepcopy(s.get("址箱") or 宿.址箱)
+        宿.已址梦 = set(str(x) for x in (s.get("已址梦") or []))
 
     def _该快照(self):
         """行数比上次落快照翻倍才落（1,2,4,8…）：不自造阈值，随账自缩放。"""
@@ -264,13 +670,23 @@ class 记忆账:
         """
         宿 = self.宿主
         W = 宿.W
-        缓 = [{k: getattr(a, k) for k in ("文", "题", "极", "源", "权", "生",
-                                          "印证", "态", "合自", "判", "维")}
-              for a in 宿.缓]
-        obj = {"维版": 1, "日志行数": self.已写行数,
+        缓 = []
+        for a in 宿.缓:
+            行 = {k: getattr(a, k) for k in ("文", "题", "极", "源", "权", "生",
+                                           "印证", "态", "合自", "判", "维", "事件类")}
+            行.update(_事件关系字段({k: getattr(a, k, None) for k in 事件关系字段}))
+            缓.append(行)
+        obj = {"维版": 1, "太阳版": 1, "轻梦版": 1, "投影版": 1, "演绎版": 1, "址箱版": 1,
+               "事件链版": 1,
+               "日志行数": self.已写行数,
                "机": {"拍": 宿.机.拍, "睡": 宿.机.睡, "轮": 宿.机.轮},
                "S": float(宿.S), "混册": sorted(宿.混册), "入流数": self.入流总数,
-               "缓": 缓, "W": {k: float(v.权) for k, v in W.items()}}
+               "缓": 缓, "W": {k: float(v.权) for k, v in W.items()},
+               "太阳账": copy.deepcopy(宿.太阳账),
+               "待梦太阳": list(宿.待梦太阳),
+               "梦境账": copy.deepcopy(宿.梦境账),
+               "已梦太阳": sorted(宿.已梦太阳),
+               "址箱": copy.deepcopy(宿.址箱), "已址梦": sorted(宿.已址梦)}
         tmp = self.快照 + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False)
@@ -279,10 +695,20 @@ class 记忆账:
         self._末快照 = self.已写行数
 
     def _一拍(self, d):
-        """推进一拍：入流律把断言放进缓，共积律把 学习率×权 当场加进 W。"""
+        """推进一拍：工作事件走原入流律；睡拍走同一宿主的空拍主链。"""
+        if str(d.get("类") or "") == "睡拍":
+            # 入睡前是实际睡窗触发状态；自然触发时它与上拍末态相同，
+            # 显式疲劳试验也由此进入可重放日志，不靠重开后的临时手工状态。
+            self.宿主.机.睡 = 1 if int(d.get("入睡前", 1) or 0) else 0
+            前 = len(self.宿主.梦境账)
+            self.一式.外部拍([])
+            新梦 = self.宿主.梦境账[前:]
+            return {"拍": int(self.宿主.机.拍), "覆盖": [],
+                    "梦": [str(x.get("candidate_id")) for x in 新梦]}
         文 = str(d.get("文") or "")
         if not 文.strip():
             return None
+        前 = len(self.宿主.缓)
         self.一式.外部拍([{
             "文": 文,
             "题": str(d.get("题") or 自动题(文)),
@@ -290,9 +716,299 @@ class 记忆账:
             "源": str(d.get("源") or "真人"),
             "权": float(d.get("权", 1.0)),
             "维": d.get("维") or {},
+            "事件类": str(d.get("事件类") or ("正极" if int(d.get("极", 1) or 1) >= 0 else "负极")),
         }])
+        for a in self.宿主.缓[前:]:
+            _贴事件关系(a, d)
+            self._登记思考断言(a)
         覆 = self._定覆盖(d)          # 判据 CZ：达权1且占优则覆盖同题旧判断
         return {"拍": int(self.宿主.机.拍), "覆盖": 覆}
+
+    def _应用权变(self, d):
+        """把一条已记录的 ΔW_mem 应用到原事件；实时与重放共用同一入口。"""
+        event_id = str(d.get("event_id") or "")
+        增量 = float(d.get("增量", 0.0) or 0.0)
+        if not math.isfinite(增量):
+            raise ValueError("ΔW_mem 必须是有限数")
+        self._补文断()
+        目标 = self.事件断.get(event_id)
+        if 目标 is None:
+            raise ValueError("权变目标事件不存在：%s" % event_id)
+        前权 = float(getattr(目标, "权", 0.0) or 0.0)
+        活 = str(getattr(目标, "态", "活") or "活") == "活"
+        if 活:
+            self.宿主.退账(目标)
+        目标.权 = 前权 + 增量
+        if not math.isfinite(float(目标.权)):
+            raise ValueError("权变后的W_mem必须是有限数")
+        if 活:
+            self.宿主.入账(目标)
+            self.宿主.重排()
+        if str(d.get("实验ID") or ""):
+            self._负值实验IDs.add(str(d.get("实验ID")))
+        self._账版 += 1
+        self._读缓存.clear()
+        return {"event_id": event_id, "文": str(getattr(目标, "文", "") or ""),
+                "前权": 前权, "增量": 增量, "后权": float(目标.权)}
+
+    def 权变(self, 文, 增量, 链=None, 来源事件="", 关系="关联反馈", 证据=None, 记=True,
+             实验ID="", 实验=None):
+        """外部关系到达既有事件时，追加一条可重放的 ΔW_mem，不改 W_core。
+
+        增量由本轮外部事件的实际权与极性计算后传入，不设固定学习率或固定奖励。
+        原事件、外部事件与权变历史全部保留；这里只改当前活断言的浮点权。
+        """
+        文 = str(文 or "").strip()
+        增量 = float(增量)
+        if not 文:
+            raise ValueError("权变需要目标事件")
+        if not math.isfinite(增量):
+            raise ValueError("ΔW_mem 必须是有限数")
+        with self._锁:
+            现行 = [a for a in self.取断言(文)
+                    if str(getattr(a, "态", "活") or "活") == "活"]
+            if not 现行:
+                raise ValueError("权变目标没有活断言：%s" % 文)
+            目标 = 现行[-1]
+            前权 = float(getattr(目标, "权", 0.0) or 0.0)
+            行 = {"类": "权变", "文": 文, "event_id": self.宿主.事件ID(目标),
+                  "前权": 前权, "增量": 增量, "后权": 前权 + 增量,
+                  "来源事件": str(来源事件 or ""), "关系": str(关系 or "关联反馈"),
+                  "链": str(链 or getattr(目标, "链", "") or ""),
+                  "证据": [str(x) for x in (证据 or []) if str(x).strip()],
+                  "拍": int(self.宿主.机.拍), "时": int(time.time()),
+                  "账层": "W_mem", "核心正训": False}
+            if 实验ID:
+                行["实验ID"] = str(实验ID)
+                行["实验"] = copy.deepcopy(实验 or {})
+            if 记:
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.已写行数 += 1
+            self._应用权变(行)
+            if 记 and self._该快照():
+                self._写快照()
+            return dict(行)
+
+    def _应用边权变(self, d):
+        """实时与重放共用：把显式实验增量写到既有分子对边，不造新边。"""
+        对键 = str(d.get("对键") or "")
+        if 对键 not in self.宿主.W:
+            raise ValueError("边权变目标不存在：%s" % 对键)
+        增量 = float(d.get("增量", 0.0) or 0.0)
+        if not math.isfinite(增量):
+            raise ValueError("边权变增量必须是有限数")
+        前 = float(self.宿主.W[对键].权)
+        后 = 前 + 增量
+        if not math.isfinite(后):
+            raise ValueError("边权变后的W必须是有限数")
+        self.宿主.W[对键].权.v = 后
+        if str(d.get("实验ID") or ""):
+            self._负值实验IDs.add(str(d.get("实验ID")))
+        self._账版 += 1
+        self._读缓存.clear()
+        return {"对键": 对键, "前权": 前, "增量": 增量, "后权": 后}
+
+    def 边权变(self, 对键, 增量, 来源事件="", 实验ID="", 实验=None, 记=True):
+        """显式负值实验的联想边写入口；原边、增量、来源与实验号全部留日志。"""
+        对键 = str(对键 or "")
+        增量 = float(增量)
+        with self._锁:
+            if 对键 not in self.宿主.W:
+                raise ValueError("边权变只允许改既有边：%s" % 对键)
+            if not math.isfinite(增量):
+                raise ValueError("边权变增量必须是有限数")
+            前 = float(self.宿主.W[对键].权)
+            行 = {"类": "边权变", "对键": 对键, "前权": 前,
+                  "增量": 增量, "后权": 前 + 增量, "来源事件": str(来源事件 or ""),
+                  "实验ID": str(实验ID or ""), "实验": copy.deepcopy(实验 or {}),
+                  "拍": int(self.宿主.机.拍), "时": int(time.time()),
+                  "账层": "W_mem联想边", "核心正训": False}
+            if 记:
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.已写行数 += 1
+            self._应用边权变(行)
+            if 记 and self._该快照():
+                self._写快照()
+            return dict(行)
+
+    def _应用实验出箱(self, d):
+        """逻辑出箱保留原地址和原事件；投影与取样共同读取这份可重放过滤态。"""
+        箱 = self.宿主.址箱
+        if not isinstance(箱, dict):
+            箱 = self.宿主.址箱 = {"在场": False, "词序": [], "格": {}, "址": {}}
+        event_id = str(d.get("event_id") or "")
+        文 = str(d.get("文") or "")
+        ids = set(str(x) for x in (箱.get("实验出箱") or []))
+        文们 = set(str(x) for x in (箱.get("实验出箱文") or []))
+        if event_id:
+            ids.add(event_id)
+        if 文:
+            文们.add(文)
+        箱["实验出箱"] = sorted(ids)
+        箱["实验出箱文"] = sorted(文们)
+        痕 = 箱.setdefault("实验出箱痕", {})
+        if event_id:
+            痕[event_id] = {"文": 文, "实验ID": str(d.get("实验ID") or ""),
+                            "作用量": d.get("作用量"), "出箱阈值": d.get("出箱阈值"),
+                            "拍": int(d.get("拍", 0) or 0)}
+        if str(d.get("实验ID") or ""):
+            self._负值实验IDs.add(str(d.get("实验ID")))
+        self._账版 += 1
+        self._读缓存.clear()
+
+    def 记录实验出箱(self, 文, event_id, 作用量, 出箱阈值, 实验ID, 记=True):
+        with self._锁:
+            行 = {"类": "址箱实验出箱", "文": str(文 or ""), "event_id": str(event_id or ""),
+                  "作用量": float(作用量), "出箱阈值": float(出箱阈值),
+                  "实验ID": str(实验ID), "拍": int(self.宿主.机.拍), "时": int(time.time()),
+                  "账层": "醒后址箱实验过滤态", "核心正训": False}
+            if 记:
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.已写行数 += 1
+            self._应用实验出箱(行)
+            if 记 and self._该快照():
+                self._写快照()
+            return dict(行)
+
+    def _应用思考过程(self, d):
+        """把外挂程序的浮点数串贴到原事件；不求值、不推拍、不改权。"""
+        event_id = str(d.get("event_id") or "")
+        self._补文断()
+        目标 = self.事件断.get(event_id)
+        if 目标 is None:
+            raise ValueError("思考过程目标事件不存在：%s" % event_id)
+        段 = _规思考段(getattr(目标, "思考过程段", None) or [])
+        新 = _规思考段([{"来源": d.get("来源") or "外挂程序浮点数串",
+                         "数串": d.get("思考过程"), "拍": d.get("拍")}])[0]
+        if not any(x == 新 for x in 段):
+            段.append(新)
+        _贴事件关系(目标, {"思考过程段": 段})
+        self._登记思考断言(目标)
+        self._账版 += 1
+        self._读缓存.clear()
+        return {"event_id": event_id, "文": str(getattr(目标, "文", "") or ""),
+                "思考过程": copy.deepcopy(getattr(目标, "思考过程", [])),
+                "思考过程段": copy.deepcopy(getattr(目标, "思考过程段", []))}
+
+    def 记录思考过程(self, 文, 数串, 来源="外挂程序浮点数串", event_id=None, 记=True):
+        """数串挂在触发事件旁；它不是新事件、答案、维值或差分得到。"""
+        数串 = _规思考数串(数串)
+        with self._锁:
+            候选 = [a for a in self.取断言(文)
+                    if str(getattr(a, "态", "活") or "活") == "活"
+                    and (not event_id or self.宿主.事件ID(a) == str(event_id))]
+            if not 候选:
+                raise ValueError("思考过程必须挂在现存活事件上")
+            目标 = 候选[-1]
+            行 = {"类": "思考过程", "文": str(getattr(目标, "文", "") or ""),
+                  "event_id": self.宿主.事件ID(目标), "思考过程": 数串,
+                  "来源": str(来源 or "外挂程序浮点数串"),
+                  "拍": int(self.宿主.机.拍), "时": int(time.time())}
+            现段 = _规思考段(getattr(目标, "思考过程段", None) or [])
+            新段 = _规思考段([{"来源": 行["来源"], "数串": 数串, "拍": 行["拍"]}])[0]
+            if any(x == 新段 for x in 现段):
+                行["调用"] = True
+                return 行
+            if 记:
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.已写行数 += 1
+            self._应用思考过程(行)
+            if 记 and self._该快照():
+                self._写快照()
+            行["思考过程段"] = copy.deepcopy(getattr(目标, "思考过程段", []))
+            return 行
+
+    def _登记思考断言(self, a):
+        """把一条断言的数串增量挂进倒排；不写第二份事件账。"""
+        event_id = self.宿主.事件ID(a)
+        for 段 in _规思考段(getattr(a, "思考过程段", None) or []):
+            数串 = 段["数串"]
+            for 位, 值 in enumerate(数串):
+                self._思考倒排.setdefault((len(数串), 位, 值), set()).add(event_id)
+
+    def _重建思考索引(self):
+        """起机时从当前断言重建一次；日志仍是正本，索引丢失不影响权与历史。"""
+        self._思考倒排 = {}
+        for a in self.宿主.缓:
+            self._登记思考断言(a)
+        self._思考索引重建数 += 1
+
+    def 思考过程激活(self, 数串):
+        """同长逐坐标查当前值及左右各一个 ULP 地址，再对少量候选精确复核。"""
+        问 = _规思考数串(数串)
+        出 = []
+        键读 = 0
+        with self._锁:
+            self._补文断()
+            候选 = None
+            for 位, 值 in enumerate(问):
+                地址 = (值, math.nextafter(值, -math.inf), math.nextafter(值, math.inf))
+                本层 = set()
+                for 近 in 地址:
+                    键读 += 1
+                    本层 |= self._思考倒排.get((len(问), 位, 近), set())
+                候选 = 本层 if 候选 is None else (候选 & 本层)
+                if not 候选:
+                    break
+            候选 = 候选 or set()
+            检查活 = 0
+            for event_id in sorted(候选):
+                a = self.事件断.get(event_id)
+                if a is None or str(getattr(a, "态", "活") or "活") != "活":
+                    continue
+                检查活 += 1
+                for 段 in _规思考段(getattr(a, "思考过程段", None) or []):
+                    旧 = 段["数串"]
+                    if len(旧) != len(问):
+                        continue
+                    if not all(abs(x - y) <= max(math.ulp(x), math.ulp(y))
+                               for x, y in zip(问, 旧)):
+                        continue
+                    出.append({"event_id": event_id, "文": str(getattr(a, "文", "") or ""),
+                               "题": str(getattr(a, "题", "") or ""), "源": str(getattr(a, "源", "") or ""),
+                               "当前浮点权": float(getattr(a, "权", 0.0) or 0.0),
+                               "激活数串": [v * float(getattr(a, "权", 0.0) or 0.0) for v in 旧],
+                               "拍": int(getattr(a, "生", 0) or 0),
+                               "匹配来源": 段["来源"], "匹配数串": copy.deepcopy(旧)})
+        出.sort(key=lambda x: (x["拍"], x["event_id"], x["匹配来源"]))
+        return {"状态": "READY" if 出 else "空", "激活": 出,
+                "扫描活事件数": 检查活, "倒排候选事件数": len(候选),
+                "索引键读取": 键读, "索引地址数": len(self._思考倒排),
+                "索引重建数": self._思考索引重建数, "全扫": False,
+                "搜索路径": "同长数串→逐坐标ULP倒排→候选交集→原活事件复核",
+                "相近口径": "同长；逐项差不超过两数ULP较大值；无固定topN"}
+
+    def _外部关系权变(self, 行, 记=True):
+        """外部结果沿真实父链回流全部祖先；不设固定层数，也不停在检索词壳上。"""
+        关系 = str(行.get("关系") or "")
+        父文 = str(行.get("父文") or "").strip()
+        if not 父文 or 关系 not in ("外部反馈", "检索结果", "外部材料", "外部工具结果"):
+            return []
+        增量 = float(行.get("权", 0.0) or 0.0) * int(行.get("极", 1) or 1)
+        链 = str(行.get("链") or "")
+        出 = []
+        见过 = set()
+        当前 = 父文
+        while 当前 and 当前 not in 见过:
+            见过.add(当前)
+            候选 = [a for a in self.取断言(当前)
+                    if str(getattr(a, "态", "活") or "活") == "活"
+                    and (not 链 or str(getattr(a, "链", "") or "") == 链)]
+            if not 候选:
+                break                    # 父闸已在写入前拒绝缺父；这里仍不伪造下一层
+            目标 = 候选[-1]
+            出.append(self.权变(当前, 增量, 链=链, 来源事件=行.get("文") or "",
+                                关系=关系, 证据=行.get("证据") or [], 记=记))
+            当前 = str(getattr(目标, "父文", "") or "").strip()
+        return 出
 
     def _定覆盖(self, d):
         """判据 CZ：同题内 达权1 且 逐维占优 → 旧断言置 态=覆盖。
@@ -308,7 +1024,9 @@ class 记忆账:
         if 权 < 1.0 or _是锁(源, 题):
             return []
         覆 = []
-        for a in list(self.宿主.缓):
+        比较 = []
+        self._补文断()
+        for a in list(self.题断.get(题, [])):
             if str(getattr(a, "文", "")) == 文:
                 continue                      # 不跟自己比
             if str(getattr(a, "题", "")) != 题:
@@ -317,10 +1035,15 @@ class 记忆账:
                 continue                      # 已被睡窗/覆盖处理过的不重复记
             if _是锁(getattr(a, "源", ""), getattr(a, "题", "")):
                 continue                      # 锁定的判断不可覆盖
-            if _占优(维, 权, _规维(getattr(a, "维", None)), float(getattr(a, "权", 0) or 0)):
+            明细 = _占优明细(维, 权, _规维(getattr(a, "维", None)),
+                             float(getattr(a, "权", 0) or 0))
+            比较.append({"文": getattr(a, "文", ""), "源": getattr(a, "源", ""),
+                         "拍": int(getattr(a, "生", 0) or 0), **明细})
+            if 明细["序"] == "占优":
                 a.态 = "覆盖"
                 覆.append({"文": getattr(a, "文", ""), "源": getattr(a, "源", ""),
                            "拍": int(getattr(a, "生", 0) or 0)})
+        d["占优比较"] = 比较               # 谁比谁重不再只现算；随原事件进入唯一日志
         return 覆
 
     def _一拍多(self, 行们):
@@ -334,8 +1057,14 @@ class 记忆账:
                        "极": 1 if int(d.get("极", 1) or 1) >= 0 else -1,
                        "源": str(d.get("源") or "真人"),
                        "权": float(d.get("权", 1.0)),
-                       "维": d.get("维") or {}})
+                       "维": d.get("维") or {},
+                       "事件类": str(d.get("事件类") or ("正极" if int(d.get("极", 1) or 1) >= 0 else "负极"))})
+        前 = len(self.宿主.缓)
         self.一式.外部拍(批)
+        for i, a in enumerate(self.宿主.缓[前:]):
+            if i < len(批):
+                _贴事件关系(a, 行们[i])
+                self._登记思考断言(a)
         return {"拍": int(self.宿主.机.拍)}
 
     def _记索引(self, 行, 计总数=True):
@@ -343,21 +1072,66 @@ class 记忆账:
         if not 文.strip():
             return
         旧 = self.索引.get(文)
+        压缩ID = str(行.get("压缩ID") or "").strip()
+        if 压缩ID:
+            self.压缩事件[压缩ID] = copy.deepcopy(dict(行))
         对 = set(self.宿主.对(文))
         分 = set(self.宿主.分子(文))
         # 边靠踩：本句每次入流算“踩”过它的所有对；顺带建反向索引（含该分子的所有键）
-        签 = sha16(文 + "|" + str(行.get("题") or "") + "|" +
-                  str(int(行.get("极", 1) or 1)) + "|" + str(行.get("源") or ""))
+        类名 = str(行.get("事件类") or ("正极" if int(行.get("极", 1) or 1) >= 0 else "负极"))
+        签材 = 文 + "|" + str(行.get("题") or "") + "|" + str(int(行.get("极", 1) or 1)) + "|" + str(行.get("源") or "") + "|" + 类名
+        if 压缩ID:
+            签材 += "|压缩ID=" + 压缩ID
+        if 行.get("差分得到") is not None:
+            签材 += "|差分得到=" + str(float(行.get("差分得到")))
+        if isinstance(行.get("E8借路"), dict):
+            签材 += "|E8=" + sha16(json.dumps(行.get("E8借路"), ensure_ascii=False,
+                                             sort_keys=True, default=str))
+        签材 += _数值签名(行)
+        签 = sha16(签材)
         self.已见事件.add(签)
         self.已见维[签] = _规维(行.get("维"))
         踩 = int(行.get("拍") or 0) or int(self.宿主.机.拍) or 1   # 拍未知按当前拍，免被当成“很久没踩”
+        原得到 = 行.get("差分得到")
+        try:
+            得到 = float(原得到) if 原得到 is not None else None
+            if 得到 is not None and not math.isfinite(得到):
+                得到 = None
+        except (TypeError, ValueError):
+            得到 = None
+        原事件 = {k: copy.deepcopy(行.get(k)) for k in
+                  ("文", "题", "极", "源", "权", "维", "事件类", "拍", "时",
+                   "链", "父文", "关系", "证据", "原件", "差分得到", "差分得到来源", "E8借路",
+                   "数值式", "数值结果", "数值动作", "思考过程", "思考过程段", "压缩ID")
+                  if 行.get(k) is not None}
+        事件签 = hashlib.sha256(json.dumps(
+            原事件, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        if 事件签 not in self._事件签含:
+            记 = {"事件签": 事件签, "拍": 踩, "得到": 得到,
+                  "得到来源": str(行.get("差分得到来源") or
+                                 ("事件显式差分得到" if 得到 is not None else "未显式给")),
+                  "E8借路": copy.deepcopy(行.get("E8借路")) if isinstance(行.get("E8借路"), dict) else None,
+                  "原事件": copy.deepcopy(原事件)}
+            self._事件签含.add(事件签)
+            self.事件史.append(记)
+            self.事件史含.setdefault(文, []).append(记)
         for k in 对:
             self.踩拍[k] = 踩
+            史 = self.边踩史.setdefault(k, [])
+            # 同一条日志被重复索引时幂等；同拍的不同原事件仍并列保留，读数时再相加。
+            if not any(x.get("事件签") == 事件签 for x in 史):
+                史.append({"事件签": 事件签, "拍": 踩, "得到": 得到,
+                           "得到来源": str(行.get("差分得到来源") or
+                                          ("事件显式差分得到" if 得到 is not None else "未显式给")),
+                           "原事件": 原事件})
             for m in str(k).split("|"):
                 self.含.setdefault(m, set()).add(k)
             self.对2文.setdefault(k, set()).add(文)      # 判据 DU2：对键→文（点亮取种子用）
         for s in 抽槽(文):
             self.槽含.setdefault(s, set()).add(文)      # 判据 DT5：槽→文（同槽才算一条边）
+        链 = str(行.get("链") or "").strip()
+        if 链:
+            self.链含.setdefault(链, set()).add(文)      # 完整事件链：链→文，不扫全库
         # 判据 DU3：职衔只由「授衔事件」写；普通入流、权涨落一律动不到它。
         题k = str(行.get("题") or "")
         if 题k.startswith("职衔:") and "＝" in 文:
@@ -388,15 +1162,14 @@ class 记忆账:
                 文们.add(str(a.文))
         if 加文 is not None and str(加文).strip():
             文们.add(str(加文))
-        总 = sum(耗token(w) for w in 文们)
+        总 = sum(耗量批量(list(文们)))
         return 总 if 总 > 0 else 1.0
 
     def 现权(self, 文):
-        """现权 = 本条 token ÷ 此刻可调取总量（0~1]；账变、事件补维，得数自己跟着变。"""
-        return 耗token(文) / self.可调token(加文=文)
+        """现权按当次计量口径现算；资产 UNKNOWN 时是显式降级代理，不冒称 token 权。"""
+        return 耗量(文) / self.可调token(加文=文)
 
-    @staticmethod
-    def _并列(活):
+    def _并列(self, 活):
         """判据 DT：同一拍入流的那几条子式＝一个并列式＝一个维度。维数不封顶、不预定义。
 
         读数＝这一列自己的得数：列内子式的维表逐键相加后取绝对值和（沿用 DR 口径）。
@@ -407,8 +1180,14 @@ class 记忆账:
         并列 = {}
         for a in 活:
             拍k = int(getattr(a, "生", 0) or 0)
-            格 = 并列.setdefault(拍k, {"拍": 拍k, "子式": 0, "合维": {}})
+            格 = 并列.setdefault(拍k, {"拍": 拍k, "子式": 0, "合维": {}, "子事件": []})
             格["子式"] += 1
+            # 子事件是这一并列式继续展开的入口；只读现账，不另建固定维表。
+            格["子事件"].append({"event_id": self.宿主.事件ID(a),
+                                "文": str(getattr(a, "文", "") or ""),
+                                "题": str(getattr(a, "题", "") or ""),
+                                "当前浮点权": float(getattr(a, "权", 0.0) or 0.0),
+                                "维": copy.deepcopy(getattr(a, "维", None) or {})})
             for k, v in (getattr(a, "维", None) or {}).items():
                 try:
                     格["合维"][str(k)] = 格["合维"].get(str(k), 0.0) + float(v or 0)
@@ -418,42 +1197,127 @@ class 记忆账:
         for v in sorted(并列.values(), key=lambda x: x["拍"]):
             读数 = sum(abs(x) for x in v["合维"].values())
             并列式.append({"拍": v["拍"], "子式": v["子式"], "读数": round(读数, 6),
-                           "维数": len(v["合维"]), "达1": bool(读数 >= 1.0)})
+                           "维数": len(v["合维"]), "达1": bool(读数 >= 1.0),
+                           "子事件": copy.deepcopy(v["子事件"])})
         return 并列式, sum(1 for v in 并列式 if v["达1"])
 
     def 并列式读数(self, 题):
-        """按事件（题）读它的全部并列式：一个事件展开成几维、每维读到多少、几维达 1。
+        """按题读本事件，并沿真实父文边读它的跨题后继。
 
-        子式各有各的文，题才是事件本身——所以这里按题取，不按文取。
+        自动题只负责同文归题，不再是切断完整事件的边界。读取只走已有链倒排：
+        根可读回全部后代；从某个子事件读只带自己的后继，不混入父或同父兄弟。
+        每个“题＋拍”仍各自成列，跨列不合成总分。
         """
         with self._锁:
-            活 = [a for a in self.宿主.缓
-                  if str(getattr(a, "题", "")) == str(题)
-                  and str(getattr(a, "态", "活") or "活") == "活"]
-            并列式, 共判1 = self._并列(活)
+            直接 = [a for a in self.取题断言(str(题))
+                    if str(getattr(a, "态", "活") or "活") == "活"]
+            活 = []
+            见过 = set()
+            待 = list(直接)
+            while 待:
+                父 = 待.pop(0)
+                eid = self.宿主.事件ID(父)
+                if eid in 见过:
+                    continue
+                见过.add(eid)
+                活.append(父)
+                链 = str(getattr(父, "链", "") or "").strip()
+                if not 链:
+                    continue
+                父文 = str(getattr(父, "文", "") or "")
+                for 文 in sorted(self.链含.get(链, set())):
+                    for 子 in self.取断言(文):
+                        if (self.宿主.事件ID(子) not in 见过
+                                and str(getattr(子, "链", "") or "") == 链
+                                and str(getattr(子, "父文", "") or "") == 父文
+                                and str(getattr(子, "态", "活") or "活") == "活"):
+                            待.append(子)
+            题组 = {}
+            for a in 活:
+                题组.setdefault(str(getattr(a, "题", "") or ""), []).append(a)
+            并列式 = []
+            for 题k, 行们 in 题组.items():
+                列, _ = self._并列(行们)
+                for 式 in 列:
+                    式["题"] = 题k
+                    式["维名"] = "并列式:%s:%s" % (题k, str(式.get("拍")))
+                    并列式.append(式)
+            并列式.sort(key=lambda x: (int(x.get("拍", 0) or 0), str(x.get("题") or "")))
             return {"题": str(题), "并列式": 并列式,
-                    "并列数": len(并列式), "共判1": 共判1}
+                    "并列数": len(并列式), "共判1": sum(1 for x in 并列式 if x.get("达1")),
+                    "跨题读回": len({str(getattr(a, "题", "") or "") for a in 活}) > 1,
+                    "读回事件数": len(活)}
 
-    def 已问(self, 文, 题=None, 源="真人", 极=1):
+    def 事件链读数(self, 链):
+        """一条完整事件可跨题、跨拍；每个“题＋拍”仍是一组并列式、一个维度。
+
+        只走 链→文→原活断言 的倒排，不扫描全库。跨列不合成总分。
+        """
+        链 = str(链 or "").strip()
+        with self._锁:
+            活, 见过 = [], set()
+            for 文 in sorted(self.链含.get(链, set())):
+                for a in self.取断言(文):
+                    eid = self.宿主.事件ID(a)
+                    if (str(getattr(a, "链", "") or "") == 链
+                            and str(getattr(a, "态", "活") or "活") == "活"
+                            and eid not in 见过):
+                        见过.add(eid)
+                        活.append(a)
+            题组 = {}
+            for a in 活:
+                题组.setdefault(str(getattr(a, "题", "") or ""), []).append(a)
+            并列式 = []
+            for 题, 行们 in 题组.items():
+                列, _ = self._并列(行们)
+                for 式 in 列:
+                    式["题"] = 题
+                    式["维名"] = "并列式:%s:%s" % (题, str(式.get("拍")))
+                    并列式.append(式)
+            并列式.sort(key=lambda x: (int(x.get("拍", 0) or 0), str(x.get("题") or "")))
+            节点 = []
+            for a in 活:
+                行 = {"event_id": self.宿主.事件ID(a), "文": str(getattr(a, "文", "") or ""),
+                      "题": str(getattr(a, "题", "") or ""), "源": str(getattr(a, "源", "") or ""),
+                      "拍": int(getattr(a, "生", 0) or 0),
+                      "当前浮点权": float(getattr(a, "权", 0.0) or 0.0),
+                      "维": copy.deepcopy(getattr(a, "维", None) or {})}
+                行.update(_事件关系字段({k: getattr(a, k, None) for k in 事件关系字段}))
+                节点.append(行)
+            节点.sort(key=lambda x: (x["拍"], x["题"], x["event_id"]))
+            return {"链": 链, "根": [x["event_id"] for x in 节点 if x.get("根")],
+                    "节点": 节点, "并列式": 并列式, "并列数": len(并列式),
+                    "共判1": sum(1 for x in 并列式 if x.get("达1"))}
+
+    def 已问(self, 文, 题=None, 源="真人", 极=1, 事件类=None):
         """判据 DV：这句是否已经在账里（同一签名出现过）。第二遍起为真，可重放还原。"""
-        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源))
+        类名 = str(事件类 or ("正极" if int(极) >= 0 else "负极"))
+        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源) + "|" + 类名)
         return 签 in self.已见事件
 
-    def 复问(self, 文, 题=None, 源="真人", 极=1):
+    def 复问(self, 文, 题=None, 源="真人", 极=1, 事件类=None):
         """判据 DV：同一句被问过几遍（只读调用数，不改账、不推拍）。
 
         调用数只在「重复入流」时累加，所以返回值 = 这句此前被重复的次数；
         0 表示第一次问，1 表示第二遍。上下文不靠另建缓存，靠账里已有的签名。
         """
-        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源))
+        类名 = str(事件类 or ("正极" if int(极) >= 0 else "负极"))
+        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源) + "|" + 类名)
         return int(self.调用数.get(签, 0))
 
     # ---------- 唯一写入口 ----------
-    耗token = staticmethod(耗token)
+    耗token = staticmethod(耗token)       # 只归真 token；UNKNOWN 会抛出，不回落字符数
+    耗量 = staticmethod(耗量)             # 显式计量入口，口径随日志落账
+    耗量批量 = staticmethod(耗量批量)
+    计量状态 = staticmethod(token计量状态)
+    计量账 = staticmethod(_计量账)
     自动题 = staticmethod(自动题)
     sha16 = staticmethod(sha16)
 
-    def 入流(self, 文, 源="真人", 权=None, 维=None, 题=None, 极=1, 记=True):
+    def 入流(self, 文, 源="真人", 权=None, 维=None, 题=None, 极=1, 记=True, 事件类=None,
+             链=None, 父文="", 根=False, 关系="", 检索词="", 证据=None, 原件=None,
+             计量账=None, 差分得到=None, 差分得到来源=None, E8借路=None,
+             数值式=None, 数值结果=None, 数值动作=None, 压缩ID=None):
         """一条事件进账。权显式给的原样进（不截断）；不给＝按当次可调取总量现算。
 
         判据 DP：权是「调取 token 的百分比权限」= 本条 token ÷ 同时可调取的 token 总数。
@@ -463,9 +1327,31 @@ class 记忆账:
         文 = str(文 or "")
         if not 文.strip():
             raise ValueError("入流文本不能为空")
-        权 = self.现权(文) if 权 is None else float(权)
+        父文 = str(父文 or "").strip()
+        if 父文 and not self.取断言(父文):
+            raise ValueError("父节点不存在：%s；拒绝挂载，未写入事件" % 父文)
+        压缩ID = str(压缩ID or "").strip()
+        if 压缩ID:
+            with self._锁:
+                已压 = self.压缩事件.get(压缩ID)
+                if 已压 is not None:
+                    回 = copy.deepcopy(dict(已压))
+                    回.update({"调用": True, "压缩幂等": True})
+                    return 回
+        自算权 = 权 is None
+        权 = self.现权(文) if 自算权 else float(权)
         题k = str(题 or 自动题(文))
-        签 = sha16(文 + "|" + 题k + "|" + str(int(极)) + "|" + str(源))
+        类名 = str(事件类 or ("正极" if int(极) >= 0 else "负极"))
+        签材 = 文 + "|" + 题k + "|" + str(int(极)) + "|" + str(源) + "|" + 类名
+        if 压缩ID:
+            签材 += "|压缩ID=" + 压缩ID
+        if 差分得到 is not None:
+            签材 += "|差分得到=" + str(float(差分得到))
+        if isinstance(E8借路, dict):
+            签材 += "|E8=" + sha16(json.dumps(E8借路, ensure_ascii=False,
+                                             sort_keys=True, default=str))
+        签材 += _数值签名({"数值式": 数值式, "数值结果": 数值结果, "数值动作": 数值动作})
+        签 = sha16(签材)
         新维 = _规维(维)
         with self._锁:
             if 签 in self.已见事件:
@@ -476,13 +1362,27 @@ class 记忆账:
                        for k in set(新维) | set(旧维)):
                     self.调用数[签] = self.调用数.get(签, 0) + 1
                     return {"文": 文, "题": 题k, "极": int(极), "源": str(源),
-                            "权": float(权), "维": 维, "时": int(time.time()),
+                            "权": float(权), "维": 维, "事件类": 类名, "时": int(time.time()),
                             "拍": int(self.宿主.机.拍), "调用": True,
                             "调用次数": self.调用数[签]}
             self.已见事件.add(签)
             self.已见维[签] = dict(新维)   # 记“上一次展开”，下次拿它比增量（不累加，免自我加码）
         行 = {"文": 文, "题": 题k, "极": int(极),
-              "源": str(源), "权": float(权), "维": 维, "时": int(time.time())}
+              "源": str(源), "权": float(权), "维": 维, "事件类": 类名, "时": int(time.time())}
+        if 差分得到 is not None:
+            差分得到 = float(差分得到)
+            if not math.isfinite(差分得到):
+                raise ValueError("差分得到必须为有限数")
+            # 新刺激是原事件的显式输入；不拿系统旧当前浮点权或 DP 权代写。
+            行["差分得到"] = 差分得到
+        行.update(计量账 or _计量账(显式=not 自算权))
+        行.update(_事件关系字段({"父文": 父文, "根": 根, "关系": 关系,
+                                  "检索词": 检索词, "证据": 证据, "原件": 原件,
+                                  "差分得到来源": 差分得到来源, "E8借路": E8借路,
+                                  "数值式": 数值式, "数值结果": 数值结果, "数值动作": 数值动作,
+                                  "压缩ID": 压缩ID}, 链=链))
+        if 父文:
+            行["父节点核验"] = {"状态": "PASS", "父文": 父文, "依据": "账内已有同文事件"}
         with self._锁:
             r = self._一拍(行)
             行["拍"] = r["拍"] if r else int(self.宿主.机.拍)
@@ -494,11 +1394,46 @@ class 记忆账:
                     f.flush()   # 只 flush 到 OS：训练每拍一条，逐条 fsync 会把训练拖慢
                 self.已写行数 += 1
             self._记索引(行)
+            父权变 = self._外部关系权变(行, 记=记)
+            if 父权变:
+                行["父事件权变"] = 父权变
             if 记 and self._该快照():
                 self._写快照()      # 快照的 日志行数/入流数 与已写入的行严格对齐
             return dict(行)
 
-    def 入流并列式(self, 文, 式子表, 源="助手", 权=None):
+    def 记录数值式(self, 式, 动作="实践", 源="实验", 链=None, 父文="", 记=True):
+        """把引用、反驳、询问、实践产生的数值式作为本回新刺激写入原事件流。"""
+        原式, 结果 = 实算数值式(式)
+        动作 = str(动作 or "").strip()
+        元 = _规范数值元数据(原式, 结果, 动作)
+        return self.入流(原式, 源=源, 维={"数值结果": 结果}, 题="数值式:" + sha16(原式),
+                         极=1 if 结果 >= 0.0 else -1, 记=记, 链=链, 父文=父文,
+                         关系="数值式" + 动作, 差分得到=结果,
+                         差分得到来源="数值式实算:" + 动作, **元)
+
+    def 睡拍(self, 记=True):
+        """推进并记录一次真实宿主空拍；只有当前处于睡窗才允许调用。
+
+        睡拍也进唯一日志，因此起机全量重放能重建同一场梦，而不是只恢复工作事件。
+        睡拍不是新输入事件，不增加「入流数」；它仍占一行日志并参与快照行数对齐。
+        """
+        with self._锁:
+            if not int(self.宿主.机.睡):
+                raise ValueError("当前不在睡窗；不能伪造睡拍")
+            行 = {"类": "睡拍", "入睡前": int(self.宿主.机.睡), "时": int(time.time())}
+            r = self._一拍(行)
+            行["拍"] = int(r["拍"])
+            行["梦"] = list(r.get("梦") or [])
+            if 记:
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.已写行数 += 1
+                if self._该快照():
+                    self._写快照()
+            return dict(行)
+
+    def 入流并列式(self, 文, 式子表, 源="助手", 权=None, 链=None):
         """一轮凝练成一条并列式：多个子式同拍入流，互不吞并。
 
         `式子表` = [{"文":…, "题":…, "极":±1, "权":…, "维":{…}}, …]
@@ -509,20 +1444,48 @@ class 记忆账:
         式子 = list(式子表 or [])
         if not 式子:
             raise ValueError("并列式至少要有一个子式")
-        批总 = sum(耗token(str(子.get("文") or 文)) for 子 in 式子) or 1.0
+        # 父节点整批预检：允许父事件在本批先定义；任一父节点不存在就整批拒绝，绝不半写入。
+        批文 = {str(子.get("文") or 文) for 子 in 式子 if str(子.get("文") or 文).strip()}
+        缺父 = sorted({str(子.get("父文") or "").strip() for 子 in 式子
+                       if str(子.get("父文") or "").strip()
+                       and str(子.get("父文") or "").strip() not in 批文
+                       and not self.取断言(str(子.get("父文") or "").strip())})
+        if 缺父:
+            raise ValueError("父节点不存在：%s；整批拒绝，未写入事件" % "、".join(缺父))
+        值们 = 耗量批量([str(子.get("文") or 文) for 子 in 式子])
+        批总 = sum(值们) or 1.0
         行们 = []
-        for 子 in 式子:
+        for i, 子 in enumerate(式子):
             文k = str(子.get("文") or 文)
-            权k = 子.get("权", 权)
-            权k = (耗token(文k) / 批总) if 权k is None else float(权k)
-            行们.append({"文": 文k, "题": str(子.get("题") or 自动题(文k)),
-                         "极": int(子.get("极", 1) or 1), "源": str(子.get("源") or 源),
-                         "权": 权k, "维": 子.get("维"),
-                         "时": int(time.time())})
+            原权 = 子.get("权", 权)
+            权k = (值们[i] / 批总) if 原权 is None else float(原权)
+            行 = {"文": 文k, "题": str(子.get("题") or 自动题(文k)),
+                  "极": int(子.get("极", 1) or 1), "源": str(子.get("源") or 源),
+                  "权": 权k, "维": 子.get("维"),
+                  "事件类": str(子.get("事件类") or ("正极" if int(子.get("极", 1) or 1) >= 0 else "负极")),
+                  "时": int(time.time())}
+            if 子.get("差分得到") is not None:
+                差分得到 = float(子.get("差分得到"))
+                if not math.isfinite(差分得到):
+                    raise ValueError("差分得到必须为有限数")
+                行["差分得到"] = 差分得到
+            行.update(子.get("计量账") or _计量账(显式=原权 is not None))
+            行.update(_事件关系字段(子, 链=链))
+            if str(子.get("父文") or "").strip():
+                行["父节点核验"] = {"状态": "PASS", "父文": str(子.get("父文") or "").strip(),
+                                    "依据": "账内已有或本批定义同文事件"}
+            行们.append(行)
         with self._锁:
             新行们 = []
             for 行 in 行们:
-                签 = sha16(行["文"] + "|" + 行["题"] + "|" + str(int(行["极"])) + "|" + str(行["源"]))
+                签材 = (行["文"] + "|" + 行["题"] + "|" + str(int(行["极"])) + "|" +
+                        str(行["源"]) + "|" + str(行["事件类"]))
+                if 行.get("差分得到") is not None:
+                    签材 += "|差分得到=" + str(float(行["差分得到"]))
+                if isinstance(行.get("E8借路"), dict):
+                    签材 += "|E8=" + sha16(json.dumps(行.get("E8借路"), ensure_ascii=False,
+                                                     sort_keys=True, default=str))
+                签 = sha16(签材)
                 if 签 in self.已见事件:      # 同一事件重复 = 调用：只记次数，不推拍、不加权
                     self.调用数[签] = self.调用数.get(签, 0) + 1
                     行["调用"] = True
@@ -530,6 +1493,7 @@ class 记忆账:
                     continue
                 self.已见事件.add(签)
                 行["调用"] = False
+                行["并列入流"] = True
                 新行们.append(行)
             if 新行们:
                 r = self._一拍多(新行们)
@@ -539,51 +1503,598 @@ class 记忆账:
                     self.已写行数 += 1
                     with open(self.日志, "a", encoding="utf-8") as f:
                         f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                权变们 = []
+                for 行 in 新行们:
+                    变 = self._外部关系权变(行)
+                    if 变:
+                        行["父事件权变"] = 变
+                        权变们.extend(变)
                 if self._该快照():
                     self._写快照()
             else:
                 r = {"拍": int(self.宿主.机.拍)}
+                权变们 = []
         return {"拍": r["拍"], "条数": len(新行们), "式子": [x["文"] for x in 新行们],
-                "行": 行们}
+                "行": 行们, "父事件权变": 权变们}
 
-    def 入流外部(self, 文, 反馈, 权=None):
+    def 入流事件链(self, 根文, 层们, 源="真人", 链=None, 原件=None):
+        """把一条完整事件按层写入 W_mem；每层是一组同拍并列子事件。
+
+        层们 = [ [子事件…], {"父文":…, "子事件":[…]}, … ]。
+        第一层与根同拍；后续每层各自推进一拍。子事件可带 源/题/维/父文/关系/检索词/证据。
+        """
+        根文 = str(根文 or "").strip()
+        if not 根文:
+            raise ValueError("完整事件链需要根事件")
+        层们 = list(层们 or [])
+        链 = str(链 or ("CHAIN-" + sha16(根文 + "|" + str(time.time_ns()))))
+        原件 = str(原件 or 根文)
+        链题 = "事件链:" + 链
+        写入 = []
+        for i, 层 in enumerate(层们):
+            if isinstance(层, dict):
+                父 = str(层.get("父文") or 根文)
+                子们 = list(层.get("子事件") or [])
+            else:
+                父 = 根文
+                子们 = list(层 or [])
+            批 = []
+            if i == 0:
+                批.append({"文": 根文, "题": 链题, "源": 源, "根": True, "关系": "根", "原件": 原件})
+            for 子 in 子们:
+                d = dict(子 or {})
+                if not str(d.get("文") or "").strip():
+                    continue
+                d.setdefault("源", 源)
+                d.setdefault("题", 链题)
+                d.setdefault("父文", 父)
+                d.setdefault("原件", 原件)
+                批.append(d)
+            if 批:
+                写入.append(self.入流并列式(根文, 批, 源=源, 链=链))
+        if not 写入:
+            写入.append(self.入流并列式(根文, [
+                {"文": 根文, "题": 链题, "源": 源, "根": True, "关系": "根", "原件": 原件}], 源=源, 链=链))
+        return {"链": 链, "题": 链题, "写入": 写入, "读数": self.事件链读数(链)}
+
+    def 入流外部(self, 文, 反馈, 权=None, 题=None, 链=None, 父文="", 检索词="", 证据=None, 原件=None):
         """外部模型的反馈并进同一份账（只留通路，不绑定具体模型）。
 
         `反馈` 可为 {维名: 值} 或稠密向量 [v0, v1, ...]。
         只借反馈、不借推理：外部权重不进账，进账的只有这一条反馈；
         源=外部，抛掉之后仍能追到"这条维最初是谁带来的"。
         """
-        return self.入流(文, 源="外部", 权=权, 维=_规维(反馈))
+        return self.入流(文, 源="外部", 权=权, 维=_规维(反馈), 题=题,
+                          链=链, 父文=父文, 关系="外部反馈", 检索词=检索词,
+                          证据=证据, 原件=原件)
 
-    def 入流批量(self, 文表, 源="榜样", 权=None, 维=None):
+    def 入流批量(self, 文表, 源="榜样", 权=None, 维=None, 事件类=None):
         """一次进多条（训练一片一拍一条），返回真正入账的条数。
 
         判据 DP：同一批＝同时可调取的那一批；没给权时每条权 = 该条 token / 本批 token 总和。
         """
         表 = list(文表 or [])
-        批总 = sum(耗token(w) for w in 表) or 1.0
+        值们 = 耗量批量(表)
+        批总 = sum(值们) or 1.0
+        批计量 = _计量账(显式=权 is not None)
         n = 0
-        for w in 表:
+        for i, w in enumerate(表):
             try:
-                权k = 权 if 权 is not None else (耗token(w) / 批总)
-                self.入流(w, 源=源, 权=权k, 维=维)
+                权k = 权 if 权 is not None else (值们[i] / 批总)
+                self.入流(w, 源=源, 权=权k, 维=维, 事件类=事件类, 计量账=批计量)
                 n += 1
             except ValueError:
                 continue
         return n
 
     # ---------- 唯一读入口 ----------
-    def 读W(self, 文):
-        """该文本在这份账里的地位：权=它在 W 里所有分子对的权和（不截断）。"""
+    def _边差分读数(self, 对键, 今, 尺):
+        """从唯一事件日志重建一条分子对的差分读数；只读，不写回 W 或原事件。
+
+        同拍踩到同一边的不同原事件，其显式`差分得到`相加为本回新刺激；
+        第一回期待默认 0，新口径的下一回期待就是本回暂时得数。只有最近踩边之后
+        没再踩的拍数才乘旧式留存率 (1-率)；缺得到、缺口径或缺参数一律 UNKNOWN。
+        """
+        对键 = str(对键 or "")
+        今 = int(今)
+        基 = {"对键": 对键, "状态": "UNKNOWN", "期待口径": None, "明细": [],
+              "最终厚度": None, "未踩拍数": None, "原因": ""}
+        if not isinstance(尺, dict):
+            基["原因"] = "未给边差分尺"
+            return 基
+        try:
+            控制 = 差分控制(尺)
+        except ValueError as e:
+            基["原因"] = str(e)
+            return 基
+        基["控制"] = copy.deepcopy(控制)
+        口径 = 控制["期待口径"]
+        基["期待口径"] = 口径
+        if 口径 != "上一回暂时得数":
+            基["原因"] = "纯局部新版没有EMA／旧权对照；期待口径UNKNOWN：" + 口径
+            return 基
+        if str(尺.get("扣形") or "") != "线性实验":
+            基["原因"] = "扣形不是已显式选择的线性实验"
+            return 基
+        try:
+            初始期待 = float(尺.get("初始期待", 0.0) or 0.0)
+            α = None
+        except (TypeError, ValueError):
+            基["原因"] = "初始期待不是数值"
+            return 基
+        if not math.isfinite(初始期待):
+            基["原因"] = "初始期待必须为有限数"
+            return 基
+        史 = list(self.边踩史.get(对键) or [])
+        if not 史:
+            基["原因"] = "唯一事件日志中没有这条边的踩边史；拒绝用旧W补写"
+            return 基
+        前拍 = None
+        同拍 = {}
+        for 记 in 史:
+            拍 = int(记.get("拍", 0) or 0)
+            if 前拍 is not None and 拍 < 前拍:
+                raise ValueError("时钟倒退：%s 的踩边史 %s→%s" % (对键, 前拍, 拍))
+            if 拍 > 今:
+                raise ValueError("时钟倒退：读取拍 %s 早于踩边拍 %s" % (今, 拍))
+            前拍 = 拍
+            if 记.get("得到") is None:
+                基["原因"] = "踩边原事件没有显式差分得到；拒绝用旧当前浮点权代写"
+                基["缺得到事件"] = [str((记.get("原事件") or {}).get("文") or "")]
+                return 基
+            同拍.setdefault(拍, []).append(记)
+        新期待 = 初始期待
+        明细 = []
+        for 次, 拍 in enumerate(sorted(同拍), 1):
+            组 = 同拍[拍]
+            得到 = sum(float(x["得到"]) for x in 组)
+            期待 = 初始期待 if 次 == 1 else 新期待
+            差 = 得到 - 期待
+            扣 = 线性重复扣(次, True, "线性实验", 控制["扣上界"])
+            暂时 = 差 + 扣
+            新期待 = 暂时
+            明细.append({"拍": 拍, "次数": 次, "得到": 得到,
+                         "得到来源": "同拍显式差分得到相加", "期待": 期待,
+                         "差": 差, "扣": 扣, "暂时得数": 暂时, "新期待": 新期待,
+                         "α": α, "事件签": [str(x.get("事件签") or "") for x in 组],
+                         "原事件": [copy.deepcopy(x.get("原事件") or {}) for x in 组]})
+        末拍 = int(明细[-1]["拍"])
+        未踩 = max(0, 今 - 末拍)
+        率 = self._衰率()
+        留存 = 1.0 - 率
+        if not math.isfinite(留存) or not (0.0 <= 留存 <= 1.0):
+            基.update({"明细": 明细, "原因": "边留存率不在[0,1]，UNKNOWN"})
+            return 基
+        厚度 = float(明细[-1]["暂时得数"]) * (留存 ** 未踩)
+        return {"对键": 对键, "状态": "READY", "期待口径": 口径,
+                "初始期待": 初始期待, "初始期待来源": str(
+                    尺.get("初始期待来源") or
+                    ("TA_2026-12-30_新事第一回为0" if 口径 == "上一回暂时得数"
+                     else "调用方独立显式给")),
+                "α": α, "扣形": "线性实验", "明细": 明细,
+                "控制": copy.deepcopy(控制), "扣上界": 控制["扣上界"],
+                "扣上界状态": 控制["扣上界状态"], "扣行为": 控制["扣行为"],
+                "最近踩拍": 末拍, "读取拍": 今, "未踩拍数": 未踩,
+                "边衰速率": 率, "未踩留存率": 留存,
+                "最近暂时得数": float(明细[-1]["暂时得数"]),
+                "最终厚度": 厚度, "正存活": bool(厚度 > 0), "原因": ""}
+
+    def 事件差分读数(self, 文, 尺=_差分参数省略, 源=None):
+        """从唯一日志重放一件前例的事件级暂时得数；只读，不写原事件。
+
+        同文同源同拍的多条并列事件，其显式／E8 自动得到先相加，再减期待、扣重复。
+        任一参与事件缺得到，整条前例 UNKNOWN；绝不改拿当前浮点权、DP 权或 token 权。
+        """
+        尺 = _解析差分尺(尺)
+        文 = str(文 or "")
+        基 = {"文": 文, "源": (str(源) if 源 is not None else None), "状态": "UNKNOWN",
+              "最近暂时得数": None, "明细": [], "原因": ""}
+        if not isinstance(尺, dict):
+            基["原因"] = "前例事件差分尺被显式关闭，不能提供新链借入系数"
+            return 基
+        try:
+            控制 = 差分控制(尺)
+        except ValueError as e:
+            基["原因"] = str(e)
+            return 基
+        基["控制"] = copy.deepcopy(控制)
+        口径 = 控制["期待口径"]
+        if 口径 != "上一回暂时得数":
+            基["原因"] = "纯局部新版没有EMA／旧权对照；期待口径UNKNOWN：" + 口径
+            return 基
+        if str(尺.get("扣形") or "") != "线性实验":
+            基["原因"] = "扣形不是已显式选择的线性实验"
+            return 基
+        try:
+            初始 = float(尺.get("初始期待", 0.0) or 0.0)
+            α = None
+        except (TypeError, ValueError):
+            基["原因"] = "初始期待不是数值"
+            return 基
+        if not math.isfinite(初始):
+            基["原因"] = "初始期待必须为有限数"
+            return 基
+        with self._锁:
+            史 = [copy.deepcopy(x) for x in self.事件史含.get(文, [])
+                  if 源 is None or str((x.get("原事件") or {}).get("源") or "") == str(源)]
+        基["读取路径"] = "文→事件史倒排；不遍历全事件史"
+        基["读取事件数"] = len(史)
+        if not 史:
+            基["原因"] = "唯一事件日志没有该文该源的前例事件"
+            return 基
+        同拍 = {}
+        前拍 = None
+        for 记 in 史:
+            拍 = int(记.get("拍", 0) or 0)
+            if 前拍 is not None and 拍 < 前拍:
+                raise ValueError("时钟倒退：前例事件史 %s→%s" % (前拍, 拍))
+            前拍 = 拍
+            if 记.get("得到") is None:
+                基["原因"] = "前例原事件没有显式或E8自动差分得到；拒绝用旧权补写"
+                基["缺得到事件"] = [文]
+                return 基
+            值 = float(记.get("得到"))
+            if not math.isfinite(值):
+                基["原因"] = "前例差分得到不是有限数"
+                return 基
+            同拍.setdefault(拍, []).append(记)
+        新期待 = 初始
+        明细 = []
+        for 次, 拍 in enumerate(sorted(同拍), 1):
+            组 = 同拍[拍]
+            得到 = sum(float(x["得到"]) for x in 组)
+            期待 = 初始 if 次 == 1 else 新期待
+            差 = 得到 - 期待
+            扣 = 线性重复扣(次, True, "线性实验", 控制["扣上界"])
+            暂时 = 差 + 扣
+            新期待 = 暂时
+            明细.append({"拍": 拍, "次数": 次, "得到": 得到,
+                         "得到来源": [str(x.get("得到来源") or "") for x in 组],
+                         "期待": 期待, "差": 差, "扣": 扣, "暂时得数": 暂时,
+                         "新期待": 新期待, "α": α,
+                         "事件签": [str(x.get("事件签") or "") for x in 组]})
+        基.update({"状态": "READY", "期待口径": 口径, "初始期待": 初始,
+                   "扣形": "线性实验", "α": α, "明细": 明细,
+                   "控制": copy.deepcopy(控制), "扣上界": 控制["扣上界"],
+                   "扣上界状态": 控制["扣上界状态"], "扣行为": 控制["扣行为"],
+                   "最近暂时得数": float(明细[-1]["暂时得数"]),
+                   "最近拍": int(明细[-1]["拍"]), "原因": ""})
+        return 基
+
+    def E8借路(self, 文, 尺=_差分参数省略, 点亮集=None):
+        """只在本轮已点亮集内借前例；未传集合时先走局部倒排点亮，不作全索引联想。
+
+        候选集合只由共享分子对／共享分子决定，不设 topN 或相似阈值；旧最强对权
+        既不决定借入数，也不参与借路和。系统自产答、梦、凝练和差分尺状态不作前例。
+        """
+        尺 = _解析差分尺(尺)
+        文 = str(文 or "")
+        痕 = {"状态": "UNKNOWN", "新事": 文, "得到": None,
+              "比较": "本轮点亮集内的共享分子对＋共享分子；无固定topN/阈值",
+              "前例": [], "排除": [], "借来系数": [], "相加总和": None,
+              "来源事件不变": None, "旧权参与系数": False, "原因": ""}
+        if not isinstance(尺, dict) or not bool(尺.get("E8借路", True)):
+            痕["原因"] = "E8借路未启用或差分尺已显式关闭"
+            return 痕
+        允许源 = tuple(str(x) for x in (尺.get("E8前例源") or
+                                      ("真人", "真", "榜样", "课本", "实验")))
+        if 点亮集 is None:
+            候选, 搜索 = self.局部候选(文)
+        else:
+            候选, 搜索 = self.局部候选(文, 点亮文=[
+                str(x.get("文") or "") if isinstance(x, dict) else str(x)
+                for x in (点亮集 or [])])
+        痕["搜索"] = 搜索
+        痕["允许前例源"] = list(允许源)
+        结构 = []
+        for c in 候选:
+            源 = str(c.get("源") or "")
+            if 源 not in 允许源:
+                痕["排除"].append({"文": c.get("文"), "源": 源,
+                                   "原因": "非独立前例源；自产答／梦／外部未证结果不自动借"})
+                continue
+            结构.append(c)
+        # 总和与顺序无关；陈列只按结构证据与文本，旧最强对权不得经排序后门影响借路。
+        结构.sort(key=lambda x: (-int(x.get("共享对", 0)), -int(x.get("共享分子", 0)),
+                                str(x.get("文") or "")))
+        if not 结构:
+            痕["原因"] = "没有共享分子对／共享分子的可借独立前例"
+            return 痕
+        总 = 0.0
+        for c in 结构:
+            前 = self.事件差分读数(str(c.get("文") or ""), 尺, 源=str(c.get("源") or ""))
+            项 = {"文": str(c.get("文") or ""), "源": str(c.get("源") or ""),
+                  "共享对": int(c.get("共享对", 0)), "共享分子": int(c.get("共享分子", 0)),
+                  "共享对键": list(c.get("共享对键") or []),
+                  "共享分子键": list(c.get("共享分子键") or []),
+                  "借前暂时得数": 前.get("最近暂时得数"),
+                  "借来系数": 前.get("最近暂时得数"), "前例读数": 前}
+            if 前.get("状态") != "READY":
+                项["借后暂时得数"] = None
+                项["不变"] = None
+                痕["前例"].append(项)
+                痕["原因"] = "前例暂时得数UNKNOWN：%s｜%s" % (c.get("文"), 前.get("原因"))
+                return 痕
+            系数 = float(前["最近暂时得数"])
+            总 += 系数
+            后 = self.事件差分读数(str(c.get("文") or ""), 尺, 源=str(c.get("源") or ""))
+            项["借后暂时得数"] = 后.get("最近暂时得数")
+            项["不变"] = bool(后.get("状态") == "READY" and
+                              后.get("最近暂时得数") == 前.get("最近暂时得数"))
+            痕["前例"].append(项)
+            痕["借来系数"].append(系数)
+        if not math.isfinite(总) or not all(x.get("不变") for x in 痕["前例"]):
+            痕["原因"] = "借路和不是有限数，或借前借后来源得数发生变化"
+            return 痕
+        痕.update({"状态": "READY", "得到": 总, "相加总和": 总,
+                   "来源事件不变": True, "原因": ""})
+        return 痕
+
+    def 联想边读数(self, 对键):
+        """只读既有联想边；查询不得顺手造键。"""
+        对键 = str(对键 or "")
+        with self._锁:
+            if 对键 not in self.宿主.W:
+                return {"状态": "UNKNOWN", "对键": 对键, "权": None, "原因": "既有W中没有这条边"}
+            return {"状态": "READY", "对键": 对键, "权": float(self.宿主.W[对键].权),
+                    "读取路径": "对键→W直达；不扫全账"}
+
+    def 址箱取样(self, 文, 点亮集=None):
+        """按当前W_mem从址箱投影或本轮局部点亮集取样；实验出箱项不得复活。
+
+        这不是默认问答的新主链，而是负值实验的公开前后对照口。只有全部当前权非负、
+        总和为正才给占比和首选；否则UNKNOWN，不用max(权,ε)或softmax伪造取样。
+        """
+        文 = str(文 or "")
+        箱 = self.宿主.址箱 or {}
+        出ids = set(str(x) for x in (箱.get("实验出箱") or []))
+        出文 = set(str(x) for x in (箱.get("实验出箱文") or []))
+        出 = {"状态": "UNKNOWN", "问": 文, "址箱在场": bool(箱.get("在场")),
+              "址箱命中": False, "候选": [], "排除": [], "首选": None,
+              "总和": None, "全扫": False, "搜索路径": ""}
+        投 = self.投影(文) if 箱.get("在场") else {"命中": False}
+        出["址箱命中"] = bool(投.get("命中"))
+        if 投.get("命中"):
+            候选 = [{"文": x.get("文"), "event_id": x.get("event_id"),
+                      "源": x.get("源")} for x in (投.get("原记忆") or [])]
+            搜索 = {"扫描数": 投.get("扫描数", 0), "全扫": False}
+            出["搜索路径"] = "当前址箱→原事件→实验出箱过滤→当前W_mem取样"
+        else:
+            候选, 搜索 = self.局部候选(文, 点亮集=点亮集) if 点亮集 is not None else self.局部候选(文)
+            出["搜索路径"] = "局部倒排点亮集→实验出箱过滤→当前W_mem取样；址箱未命中"
+        出["搜索"] = 搜索
+        self._补文断()
+        见过 = set()
+        for c in 候选:
+            文c = str(c.get("文") or "")
+            if not 文c or 文c in 见过:
+                continue
+            见过.add(文c)
+            原id = str(c.get("event_id") or "")
+            活 = [a for a in self.取断言(文c) if str(getattr(a, "态", "活") or "活") == "活"]
+            if not 活:
+                出["排除"].append({"文": 文c, "原因": "没有当前活断言"})
+                continue
+            a = 活[-1]
+            event_id = self.宿主.事件ID(a)
+            if 文c in 出文 or event_id in 出ids or 原id in 出ids:
+                出["排除"].append({"文": 文c, "event_id": event_id, "原因": "负值实验出箱"})
+                continue
+            出["候选"].append({"文": 文c, "event_id": event_id,
+                                "源": str(getattr(a, "源", "") or ""),
+                                "当前浮点权": float(getattr(a, "权", 0.0) or 0.0)})
+        出["候选"].sort(key=lambda x: (-x["当前浮点权"], x["文"]))
+        值 = [x["当前浮点权"] for x in 出["候选"]]
+        总 = sum(值)
+        出["总和"] = 总
+        if 值 and all(math.isfinite(x) and x >= 0.0 for x in 值) and math.isfinite(总) and 总 > 0.0:
+            for x in 出["候选"]:
+                x["取样占比"] = x["当前浮点权"] / 总
+            出["状态"] = "READY"
+            出["首选"] = 出["候选"][0]["文"]
+        else:
+            出["原因"] = "候选为空、存在负权或权总和不为正；取样与占比UNKNOWN"
+        return 出
+
+    def 应用负值实验(self, 文, 尺=_差分参数省略, 源=None):
+        """负值→自身权／同类权／共享联想边／址箱出箱与转向；默认关，参数不齐不写。
+
+        增量统一为 `作用量×调用方显式系数`。作用量只能选最近重复扣或最近暂时得数；
+        这里不采用罗吉克演示数值，也不宣称任何系数已获TA裁定。每次实验以原事件、
+        次数、作用量和完整参数生成幂等号，所有变化追加到唯一日志并可全量重放。
+        """
+        尺 = _解析差分尺(尺)
+        文 = str(文 or "")
+        基 = {"状态": "UNKNOWN", "文": 文, "默认关": True, "触发": False,
+              "自身权变": None, "同类权变": [], "联想边权变": [], "址箱出箱": False,
+              "取样前": None, "取样后": None, "转向": None, "原因": ""}
+        try:
+            实验 = _负值实验参数(尺)
+            差分控制(尺)
+        except ValueError as e:
+            基["原因"] = str(e)
+            return 基
+        if not 实验.get("开启"):
+            基.update({"状态": "OFF", "原因": "负值实验默认关；未读数、未写权、未改址箱"})
+            return 基
+        基["实验参数"] = copy.deepcopy(实验)
+        读 = self.事件差分读数(文, 尺, 源=源)
+        基["差分读数"] = 读
+        if 读.get("状态") != "READY":
+            基["原因"] = "差分读数UNKNOWN，拒绝权变：" + str(读.get("原因") or "")
+            return 基
+        末 = 读["明细"][-1]
+        作用量 = float(末["扣"] if 实验["作用量"] == "重复扣" else 末["暂时得数"])
+        基["作用量"] = 作用量
+        基["次数"] = int(末["次数"])
+        if 实验.get("取样问"):
+            基["取样前"] = self.址箱取样(实验["取样问"])
+        if not math.isfinite(作用量):
+            基["原因"] = "负值实验作用量不是有限数"
+            return 基
+        if 作用量 >= 0.0:
+            基.update({"状态": "READY", "原因": "作用量非负，本回不触发负值权变"})
+            return 基
+        with self._锁:
+            现行 = [a for a in self.取断言(文)
+                    if str(getattr(a, "态", "活") or "活") == "活"
+                    and (源 is None or str(getattr(a, "源", "") or "") == str(源))]
+            if not 现行:
+                基["原因"] = "负值实验找不到当前活目标事件"
+                return 基
+            目标 = 现行[-1]
+            目标id = self.宿主.事件ID(目标)
+            实验ID = "NEG-" + sha16(json.dumps(
+                {"event_id": 目标id, "次数": 基["次数"], "作用量": 作用量, "实验": 实验},
+                ensure_ascii=False, sort_keys=True, default=str))
+            基["实验ID"] = 实验ID
+            if 实验ID in self._负值实验IDs:
+                基.update({"状态": "READY", "触发": True, "幂等跳过": True,
+                           "原因": "同一事件同一回同一参数已执行，不重复扣权"})
+                return 基
+            前读 = self.读当前(文)
+            同类, 搜索 = self.局部候选(文)
+            允许源 = {"真人", "真", "榜样", "课本", "实验"}
+            同类计划 = []
+            # 自身既有对边与同类共享对边都按显式边系数变化；只有一个共享分子时没有共享对边可伪造。
+            边键 = set(self.宿主.对(文))
+            for c in 同类:
+                文c = str(c.get("文") or "")
+                if not 文c or 文c == 文 or str(c.get("源") or "") not in 允许源:
+                    continue
+                活c = [a for a in self.取断言(文c)
+                       if str(getattr(a, "态", "活") or "活") == "活"]
+                if not 活c:
+                    continue
+                a = 活c[-1]
+                增量 = 作用量 * 实验["同类权系数"]
+                后 = float(getattr(a, "权", 0.0) or 0.0) + 增量
+                if not math.isfinite(增量) or not math.isfinite(后):
+                    基["原因"] = "同类权变会产生非有限数；整回拒绝"
+                    return 基
+                同类计划.append({"文": 文c, "event_id": self.宿主.事件ID(a),
+                                  "前权": float(getattr(a, "权", 0.0) or 0.0),
+                                  "增量": 增量, "后权": 后,
+                                  "共享分子键": list(c.get("共享分子键") or []),
+                                  "共享对键": list(c.get("共享对键") or [])})
+                边键 |= set(c.get("共享对键") or [])
+            自身增量 = 作用量 * 实验["自身权系数"]
+            自身后 = float(getattr(目标, "权", 0.0) or 0.0) + 自身增量
+            边计划 = []
+            for k in sorted(边键):
+                if k not in self.宿主.W:
+                    基["原因"] = "共享联想边不存在，整回拒绝：" + k
+                    return 基
+                增量 = 作用量 * 实验["联想边系数"]
+                前 = float(self.宿主.W[k].权)
+                if not math.isfinite(增量) or not math.isfinite(前 + 增量):
+                    基["原因"] = "联想边权变会产生非有限数；整回拒绝"
+                    return 基
+                边计划.append({"对键": k, "前权": 前, "增量": 增量, "后权": 前 + 增量})
+            if not math.isfinite(自身增量) or not math.isfinite(自身后):
+                基["原因"] = "自身权变会产生非有限数；整回拒绝"
+                return 基
+            出箱 = bool(作用量 <= 实验["出箱阈值"])
+            说明 = {"口径": "增量=作用量×显式系数；出箱=作用量≤显式阈值",
+                    "系数裁定": "UNKNOWN；调用方实验值，不是TA已裁公式",
+                    "来源事件": 文, "来源event_id": 目标id, "次数": 基["次数"],
+                    "作用量": 作用量, "实验": copy.deepcopy(实验)}
+            # 所有参数和目标先验算，再开始追加日志；不在缺参数时写半套实验。
+            基["自身权变"] = self.权变(
+                文, 自身增量, 来源事件=文, 关系="负值实验自身回写",
+                证据=[目标id, "负值实验默认关；本回显式开启"], 实验ID=实验ID, 实验=说明)
+            for p in 同类计划:
+                基["同类权变"].append(self.权变(
+                    p["文"], p["增量"], 来源事件=文, 关系="负值实验共享分子同类传导",
+                    证据=[目标id] + p["共享分子键"], 实验ID=实验ID, 实验=说明))
+            for p in 边计划:
+                基["联想边权变"].append(self.边权变(
+                    p["对键"], p["增量"], 来源事件=文, 实验ID=实验ID, 实验=说明))
+            if 出箱:
+                基["址箱出箱"] = self.记录实验出箱(
+                    文, 目标id, 作用量, 实验["出箱阈值"], 实验ID)
+            后读 = self.读当前(文)
+            基["读W前"] = {"当前浮点权": 前读.get("当前浮点权"), "W_mem断言权": 前读.get("W_mem断言权")}
+            基["读W后"] = {"当前浮点权": 后读.get("当前浮点权"), "W_mem断言权": 后读.get("W_mem断言权")}
+            基["同类搜索"] = 搜索
+            基["触发"] = True
+            基["状态"] = "READY"
+            基["原因"] = ""
+        if 实验.get("取样问"):
+            基["取样后"] = self.址箱取样(实验["取样问"])
+            前首 = (基["取样前"] or {}).get("首选")
+            后首 = (基["取样后"] or {}).get("首选")
+            基["转向"] = {"前首选": 前首, "后首选": 后首,
+                           "发生": bool(前首 and 后首 and 前首 != 后首)}
+        return 基
+
+    def 读当前(self, 文):
+        """只读该文当前活断言与并列式；不是差分权，不扫全账，也不提供旧折旧回退。"""
         文 = str(文 or "")
         with self._锁:
-            # 判据 DT4：缓存只在「账版没变、拍也没变」时有效——只是省一次现算，不是把得数固定下来。
-            版 = (self._账版, int(self.宿主.机.拍))
-            旧读 = self._读缓存.get(文)
-            if 旧读 is not None and 旧读[0] == 版:
-                self.读缓存命中 += 1
-                return copy.deepcopy(旧读[1])
-            if not self.含 and self.宿主.W:     # 重放后惰性重建反向索引（纯视图，不写账）
+            活 = self.取断言(文)
+            印 = self.索引.get(文) or {}
+            现行 = [a for a in 活 if str(getattr(a, "态", "活") or "活") == "活"]
+            末 = (现行 or 活)[-1] if (现行 or 活) else None
+            合维 = {}
+            for a in 现行:
+                for k, v in (getattr(a, "维", None) or {}).items():
+                    try:
+                        合维[str(k)] = 合维.get(str(k), 0.0) + float(v or 0.0)
+                    except (TypeError, ValueError):
+                        continue
+            得数 = sum(abs(v) for v in 合维.values())
+            并列式, 共判1 = self._并列(现行)
+            当前权 = float(getattr(末, "权", 0.0) or 0.0) if 末 else 0.0
+            return {"文": 文, "sha16": sha16(文),
+                    "得数": round(得数, 6), "展开维": len(合维),
+                    "dim_abs_sum": round(得数, 6), "dim_union_count": len(合维),
+                    "dr_primary": "UNKNOWN",
+                    "dr_说明": "主口径未裁：dim_abs_sum 与 dim_union_count 并列，不合成总分",
+                    "并列式": 并列式, "并列数": len(并列式), "共判1": 共判1,
+                    "位": None, "在上链": False, "链上数": None, "根权": None,
+                    "维数": (sum(1 for v in ((getattr(末, "维", None) or {}) if 末 is not None else {}).values()
+                               if float(v or 0.0) > 0.0)),
+                    "维表": dict(getattr(末, "维", None) or {}) if 末 is not None else {},
+                    "无尺": None, "在册": bool(活) or (文 in self.索引),
+                    "态": 末.态 if 末 else "未入流",
+                    "被覆盖": max(0, len(活) - len(现行)),
+                    "源": 末.源 if 末 else (印.get("源") or ""),
+                    "差分得到": (float(getattr(末, "差分得到")) if 末 is not None and
+                                  getattr(末, "差分得到", None) is not None else None),
+                    "差分得到来源": str(getattr(末, "差分得到来源", "") or "") if 末 else "",
+                    "E8借路": (copy.deepcopy(getattr(末, "E8借路", None))
+                                if 末 is not None and isinstance(getattr(末, "E8借路", None), dict) else None),
+                    "数值式": str(getattr(末, "数值式", "") or "") if 末 else "",
+                    "数值结果": (float(getattr(末, "数值结果")) if 末 is not None and
+                                  getattr(末, "数值结果", None) is not None else None),
+                    "数值动作": str(getattr(末, "数值动作", "") or "") if 末 else "",
+                    "思考过程": (copy.deepcopy(getattr(末, "思考过程", None) or [])
+                                  if 末 is not None and str(getattr(末, "态", "活") or "活") == "活" else []),
+                    "思考过程段": (copy.deepcopy(getattr(末, "思考过程段", None) or [])
+                                    if 末 is not None and str(getattr(末, "态", "活") or "活") == "活" else []),
+                    "关系": str(getattr(末, "关系", "") or "") if 末 else "",
+                    "链": str(getattr(末, "链", "") or "") if 末 else "",
+                    "父文": str(getattr(末, "父文", "") or "") if 末 else "",
+                    "证据": copy.deepcopy(getattr(末, "证据", None) or []) if 末 else [],
+                    "事件类": str(getattr(末, "事件类", "") or "") if 末 else "",
+                    "当前浮点权": 当前权, "W_mem断言权": 当前权,
+                    "当前权和": None, "现权": None, "本轮占比": None,
+                    "印证": max([int(a.印证) for a in 现行], default=0),
+                    "拍": 末.生 if 末 else 印.get("拍"), "入流次数": 印.get("次数", 0),
+                    "最近入流": ({"拍": 印.get("拍"), "时": 印.get("时"), "源": 印.get("源")}
+                                  if 印 else None),
+                    "读取路径": "文→当前活断言倒排＋同拍并列式；不扫全账", "全扫": False}
+
+    def 局部读(self, 文, 边差分尺=_差分参数省略):
+        return self.读W(文, 边差分尺=边差分尺)
+
+    def 读W(self, 文, 边差分尺=_差分参数省略):
+        """唯一差分读W：当前断言倒排＋相关边差分；旧None/False对照入口已删除。"""
+        边差分尺 = _解析差分尺(边差分尺)
+        文 = str(文 or "")
+        with self._锁:
+            if not self.含 and self.宿主.W:
                 for k in self.宿主.W:
                     for m in str(k).split("|"):
                         self.含.setdefault(m, set()).add(k)
@@ -593,102 +2104,42 @@ class 记忆账:
             for k in 对:
                 分子 |= set(str(k).split("|"))
             键集 = set(对)
-            for m in 分子:                      # 跨对也读：章鱼|老师 同时挂在两端账下
+            for m in 分子:
                 键集 |= self.含.get(m, set())
             今 = int(self.宿主.机.拍)
-            率 = self._衰率()
             权 = 0.0
             数 = 0
             最强 = 0.0
+            边明细 = []
+            边未知 = False
             for k in 键集:
-                if k not in W:          # 只读不建：查账不许顺手造键
+                if k not in W:
                     continue
-                v = float(W[k].权) * ((1.0 - 率) ** max(0, 今 - int(self.踩拍.get(k, 今))))
-                权 += v
                 数 += 1
+                边 = self._边差分读数(k, 今, 边差分尺)
+                边明细.append(边)
+                if 边.get("状态") != "READY":
+                    边未知 = True
+                    continue
+                v = float(边["最终厚度"])
+                权 += v
                 if abs(v) > abs(最强):
                     最强 = v
-            活 = [a for a in self.宿主.缓 if a.文 == 文]
-            印 = self.索引.get(文) or {}
-            # 判据 CZ：被覆盖的不再算“现行”，读W 取现行的最后一条；被覆盖数照实出证。
-            现行 = [a for a in 活 if str(getattr(a, "态", "活")) == "活"]
-            末 = (现行 or 活)[-1] if (现行 or 活) else None
-            # 判据 DR：得数不是刻在事件上的常数——是此刻活着的那几条事件逐维相加的现算值。
-            # 第一次提出只占它展开的那几维；之后每次追加新要求，维进来，得数跟着涨。
-            合维 = {}
-            for a in 现行:
-                for k, v in (getattr(a, "维", None) or {}).items():
-                    try:
-                        合维[str(k)] = 合维.get(str(k), 0.0) + float(v or 0)
-                    except (TypeError, ValueError):
-                        continue
-            得数 = sum(abs(v) for v in 合维.values())
-            # 判据 DT：一个并列式＝一个维度（同一拍入流的那几条子式），维数不封顶、不预定义。
-            并列式, 共判1 = self._并列(现行)
-            # 位与权是两件事（职衔／职务）：
-            #   权＝这份量在账上的份量，实时涨落；
-            #   位＝DNA 链上的席位，只收“达到 1”的条目，同链按**上链时间**排（第一天 > 吃饭）。
-            # 所以位不是权的函数：权涨到天上，位也不动；跌下 1 就下链（位消失）。
-            位 = None
-            在上链 = False
-            链上数 = 0
-            根权 = 0.0
-            根文 = None
-            根生 = None
-            for a in self.宿主.缓:
-                if a.源 == "真" and a.态 == "活" and (根生 is None or a.生 < 根生):
-                    根文, 根生 = a.文, a.生       # 第一天／第一次命名：最早的那条真源
-            if 根文 is not None:
-                for k in self.宿主.对(根文):
-                    if k in W:
-                        根权 += float(W[k].权)
-            # DNA 链：权达到 1（单位是源式里的 1，不是新常数）且仍活着；同一文只占一个席位（取最早）
-            最早 = {}
-            for a in self.宿主.缓:
-                if a.态 != "活":
-                    continue
-                权a = 0.0
-                for k in self.宿主.对(a.文):
-                    if k in W:
-                        权a += float(W[k].权)
-                if 权a >= 1.0:
-                    旧 = 最早.get(a.文)
-                    if 旧 is None or a.生 < 旧[0]:
-                        最早[a.文] = (a.生, a.文, a)
-            链 = sorted(最早.values(), key=lambda t: (t[0], t[1]))   # 时间给位意义：越早上链位越高
-            链上数 = len(链)
-            for k, (_, 文k, ak) in enumerate(链):
-                if 文k == 文:              # 按文匹配：同文多次入流只占一个席位
-                    位, 在上链 = k, True
-                    break
-        结果 = {"文": 文, "sha16": sha16(文),
-                "权": round(权, 6), "对": 数, "最强对权": round(最强, 6),
-                "现权": round(self.现权(文), 6),
-                "得数": round(得数, 6), "展开维": len(合维),
-                # 判据 DR2：两路读数分字段摆出来，不合成一个总分——
-                # dim_abs_sum＝逐维相加取绝对值和（现口径）；dim_union_count＝并进来的维数。
-                # 主口径要由法院裁，本账不自己裁：未裁时主口径一律 UNKNOWN，不许拿一个数冒充。
-                "dim_abs_sum": round(得数, 6), "dim_union_count": len(合维),
-                "dr_primary": "UNKNOWN",
-                "dr_说明": "主口径未裁：dim_abs_sum 与 dim_union_count 并列，不合成总分",
-                "并列式": 并列式, "并列数": len(并列式), "共判1": 共判1,
-                "位": 位, "在上链": 在上链, "链上数": 链上数, "根权": round(根权, 6),
-                "维数": (sum(1 for v in ((getattr(末, "维", None) or {}) if 末 is not None else {}).values()
-                           if float(v or 0) > 0)),
-                "维表": dict(getattr(末, "维", None) or {}) if 末 is not None else {},
-                "无尺": bool(末 is not None and 根权 <= 0),
-                "在册": bool(活) or (文 in self.索引),   # 断言可被忘，账（日志）不丢
-                "态": 末.态 if 末 else "未入流",
-                "被覆盖": max(0, len(活) - len(现行)),
-                "源": 末.源 if 末 else (印.get("源") or ""),
-                "印证": max([int(a.印证) for a in 现行], default=0),
-                "拍": 末.生 if 末 else 印.get("拍"),
-                "入流次数": 印.get("次数", 0),
-                "最近入流": ({"拍": 印.get("拍"), "时": 印.get("时"),
-                              "源": 印.get("源")} if 印 else None)}
-        with self._锁:
-            self._读缓存[文] = ((self._账版, int(self.宿主.机.拍)), copy.deepcopy(结果))
-        return 结果
+            if len(边明细) < len([k for k in 键集 if k in W]):
+                边未知 = True
+            权读 = None if 边未知 else round(权, 6)
+            结果 = self.读当前(文)
+            结果.update({"权": 权读, "对": 数,
+                         "最强对权": None if 边未知 else round(最强, 6),
+                         "当前权和": 权读,
+                         "边差分": {"状态": "UNKNOWN" if 边未知 else "READY",
+                                    "明细": 边明细, "未知": bool(边未知),
+                                    "说明": "踩边按差分算厚度；仅最近踩边后的未踩拍数乘留存率"},
+                         "边差分明细": copy.deepcopy(边明细),
+                         "差分尺": copy.deepcopy(边差分尺),
+                         "读取路径": "局部差分读：该文断言＋相关边倒排＋同拍并列式；不扫全账",
+                         "全扫": False})
+            return 结果
 
     def _衰率(self):
         """边衰速率＝一式已有的遗忘率 (1−供.衰)，零新常数；读不到就不衰（0）。
@@ -701,8 +2152,8 @@ class 记忆账:
         except Exception:
             return 0.0
 
-    def 读W批量(self, 文表):
-        return [self.读W(t) for t in (文表 or [])]
+    def 读W批量(self, 文表, 边差分尺=_差分参数省略):
+        return [self.读W(t, 边差分尺=边差分尺) for t in (文表 or [])]
 
     # ---------- 奖励归属（判据 DY：r 反馈进候选） ----------
     def 奖励归属(self, 题):
@@ -712,17 +2163,15 @@ class 记忆账:
         奖励句是判据 DY 的视图：它不另建账，就是同一份事件流里的几条事件；
         被覆盖后就自然消失（旧判断不再参与这一轮的候选排序）。
         """
-        前 = "奖励句:%s|" % str(题 or "")
+        前 = str(题 or "")
         出 = {}
         with self._锁:
-            for a in list(self.宿主.缓):
+            self._补文断()
+            for 签, a in (self._奖励含.get(前) or {}).items():
                 if str(getattr(a, "态", "活") or "活") != "活":
                     continue
-                t = str(getattr(a, "题", "") or "")
-                if not t.startswith(前):
-                    continue
                 r = float((_规维(getattr(a, "维", None)) or {}).get("r", 0.0) or 0.0)
-                出[t[len(前):]] = r
+                出[签] = r
         return 出
 
     # ---------- 按题取现行断言（判据 DF：记忆接管） ----------
@@ -735,10 +2184,8 @@ class 记忆账:
         题 = str(题 or "")
         出 = []
         with self._锁:
-            for a in list(self.宿主.缓):
+            for a in self.取题断言(题):
                 if str(getattr(a, "态", "活") or "活") != "活":
-                    continue
-                if str(getattr(a, "题", "")) != 题:
                     continue
                 文 = str(getattr(a, "文", "") or "")
                 if not 文.strip():
@@ -761,6 +2208,10 @@ class 记忆账:
         n = len(缓)
         if n < self._文断尾:
             self.文断 = {}
+            self.事件断 = {}
+            self.题断 = {}
+            self.源断 = {}
+            self._奖励含 = {}
             self._文断尾 = 0
         if n == self._文断尾:
             return
@@ -774,6 +2225,13 @@ class 记忆账:
                 self.文断[文] = [a]
             elif all(x is not a for x in 组):
                 组.append(a)
+            self.事件断[self.宿主.事件ID(a)] = a
+            题 = str(getattr(a, "题", "") or "")
+            self.题断.setdefault(题, []).append(a)
+            self.源断.setdefault(str(getattr(a, "源", "") or ""), []).append(a)
+            if 题.startswith("奖励句:") and "|" in 题:
+                原题, 签 = 题[len("奖励句:"):].rsplit("|", 1)
+                self._奖励含.setdefault(原题, {})[签] = a
         self._文断尾 = n
 
     def 含文(self, 分子集):
@@ -797,6 +2255,12 @@ class 记忆账:
         for s in (槽集 or ()):
             文们 |= self.槽含.get(s, set())
         return 文们
+
+    def 取题断言(self, 题):
+        """按题取原断言，只查题倒排；供记答、差分尺与并列式读取。"""
+        with self._锁:
+            self._补文断()
+            return list(self.题断.get(str(题 or ""), []))
 
     def 取断言(self, 文):
         """按文取断言（同一句可能有多条：不同源/不同题）。只查视图，不扫账。"""
@@ -860,34 +2324,273 @@ class 记忆账:
         出.sort(key=lambda x: -x["权"])
         return 出
 
-    # ---------- 关联视图（联想记忆） ----------
-    def 联想(self, 文, top=3):
-        """共享分子对条数 → 共享分子数 → 最强对权 → 拍号 逐维占优，不合成总分。
+    # ---------- 局部激活主链：倒排地址→动态点亮集 ----------
+    def 局部候选(self, 文, 点亮文=None, top=None):
+        """只读输入命中的倒排地址，或调用方已经点亮的文集合；不遍历全索引。
 
-        不设「共几个分子才算联想」的门：那是个硬阈值（旧代码写 2），违反零新常数，
-        而且让「软饭」「买口红」这类一个分子的问题永远带不出任何一条（12-28 指出）。
-        噪声不靠阈值挡，靠逐维排序压后：共对多、共分多的排前面，只共一个分子的垫底。
+        `点亮文=[]` 是真实的空点亮集，不得暗中回退全找。返回结构与旧联想候选一致，
+        供 E8、差分与组合继续使用，但搜索路径和实际访问量分账留痕。
         """
+        top = _规范预算(top)
         文 = str(文 or "")
         问对 = set(self.宿主.对(文))
         问分 = set(self.宿主.分子(文))
-        if not 问对 and not 问分:
-            return []
+        已给 = 点亮文 is not None
+        if 已给:
+            文们 = {str(x or "") for x in 点亮文 if str(x or "")}
+            路径 = "本轮址箱／倒排点亮集→候选原事件"
+        else:
+            文们 = set()
+            for p in 问对:
+                文们 |= self.对2文.get(p, set())
+            文们 |= self.含文(问分)
+            路径 = "输入分子对／分子→倒排地址→局部点亮集"
+        痕 = {"搜索路径": 路径, "扫描数": 0, "索引总数": len(self.索引),
+              "遍历全索引": False, "全扫": False, "点亮集限定": bool(已给),
+              "点亮输入数": len(文们), "索引键读取": (0 if 已给 else len(问对) + len(问分)),
+              "候选数": 0, "返回数": 0, "预算": top, "截断": False}
         出 = []
         with self._锁:
-            W = self.宿主.W
-            for 他, d in self.索引.items():
+            for 他 in sorted(文们):
                 if 他 == 文:
+                    continue
+                d = self.索引.get(他)
+                if not d:
+                    continue
+                痕["扫描数"] += 1
+                if (他.startswith("差分尺:") or str(d.get("源") or "") == "尺"
+                        or str(d.get("题") or "").startswith("差分尺:")):
                     continue
                 共 = 问对 & (d.get("对") or set())
                 共分 = 问分 & (d.get("分") or set())
-                if not 共 and not 共分:          # 一个分子都不共，才真的无关
+                if not 共 and not 共分:
                     continue
-                强 = max((abs(float(W[k].权)) for k in 共 if k in W), default=0.0)
-                出.append((len(共), len(共分), 强, int(d.get("拍", 0)), 他, d.get("源", "")))
+                强 = max((abs(float(self.宿主.W[k].权)) for k in 共 if k in self.宿主.W), default=0.0)
+                出.append((len(共), len(共分), 强, int(d.get("拍", 0)), 他, d.get("源", ""),
+                           tuple(sorted(共)), tuple(sorted(共分))))
         出.sort(key=lambda x: (-x[0], -x[1], -x[2], -x[3]))
-        return [{"文": x[4], "共享对": x[0], "共享分子": x[1], "最强对权": round(x[2], 6),
-                 "拍": x[3], "源": x[5]} for x in 出[:max(1, int(top))]]
+        选 = 出 if top is None else 出[:top]
+        行 = [{"文": x[4], "共享对": x[0], "共享分子": x[1], "最强对权": round(x[2], 6),
+                "拍": x[3], "源": x[5], "共享对键": list(x[6]), "共享分子键": list(x[7])} for x in 选]
+        痕["候选数"] = len(出)
+        痕["返回数"] = len(行)
+        痕["截断"] = len(行) < len(出)
+        return 行, 痕
+
+    # ---------- 关联视图：只有局部倒排，不再保留全索引联想留痕 ----------
+    def 联想(self, 文, top=None):
+        return self.局部候选(文, top=top)[0]
+
+    # ---------- 连续弱权梦事件 → 当前投影 ----------
+    def _清梦索引(self):
+        self._梦倒排 = {}
+        self._梦册 = {}
+        self._梦进度 = {}
+        self._梦尾 = {}
+
+    def _补梦索引(self):
+        """只增量索引梦链上的原事件；它是只读视图，不改梦、不改 Source／W。"""
+        现役 = {str(d.get("candidate_id")): d for d in self.宿主.梦境账
+                if d.get("candidate_id")}
+        变形 = set(现役) != set(self._梦册)
+        if not 变形:
+            for 梦号, 梦 in 现役.items():
+                链 = [str(x) for x in (梦.get("推演链") or [])]
+                进度 = int(self._梦进度.get(梦号, 0))
+                if 进度 > len(链) or (进度 and self._梦尾.get(梦号) != 链[进度 - 1]):
+                    变形 = True
+                    break
+        if 变形:
+            self._清梦索引()
+        for 梦号, 梦 in 现役.items():
+            self._梦册[梦号] = 梦
+            链 = [str(x) for x in (梦.get("推演链") or [])]
+            进度 = int(self._梦进度.get(梦号, 0))
+            册 = 梦.get("事件册") or {}
+            for event_id in 链[进度:]:
+                原 = 册.get(event_id) or {}
+                原文 = str(原.get("文") or "")
+                for p in set(self.宿主.对(原文)):
+                    self._梦倒排.setdefault("对:" + p, set()).add((梦号, event_id))
+                for m in set(self.宿主.分子(原文)):
+                    self._梦倒排.setdefault("分:" + m, set()).add((梦号, event_id))
+            self._梦进度[梦号] = len(链)
+            self._梦尾[梦号] = 链[-1] if 链 else ""
+
+    def 投影(self, 文, top=None):
+        """醒后先查当前工作区址箱，词→地址→网络中心→连续原事件链。
+
+        睡中或旧账没有醒后址箱时，才沿用原梦倒排。`top=None` 不限制梦场数；
+        显式 top 只限制地址对应的梦场数，不截断已命中梦的内部链。
+        UNKNOWN 不阻止直达，也不冒称事实。
+        """
+        top = _规范预算(top)
+        文 = str(文 or "")
+        出 = {"投影版": 1, "演绎版": 1, "址箱版": 1, "命中": False, "投影命中": False, "问": 文,
+              "搜索路径": "问分子／对→梦倒排→连续弱权事件链→原事件",
+              "全扫": False, "全库扫描数": 0, "普通联想扫描数": 0,
+              "扫描数": 0, "索引键读取": 0, "原记忆": [], "梦链": [],
+              "址箱在场": False, "址箱命中": False, "址箱词读取": 0,
+              "命中地址": [], "网络中心": [], "词序": [],
+              "连续": None, "truth": "UNKNOWN", "source": "梦／虚",
+              "排序": "共享对→共享分子→当前活 W_mem 弱权→命中节点数，逐维比较，不合成总分",
+              "W_mem口径": "逐条按 event_id 读当前活梦断言现权与当前对权和；失活=0，不回填生成时旧数",
+              "说明": "弱权关系可待证；投影只提前建立可用路径，不把 UNKNOWN 改成事实"}
+        if not 文.strip():
+            return 出
+        with self._锁:
+            箱 = self.宿主.址箱 or {}
+            实验出箱ids = set(str(x) for x in (箱.get("实验出箱") or []))
+            实验出箱文 = set(str(x) for x in (箱.get("实验出箱文") or []))
+            用址 = bool(箱.get("在场"))
+            出["址箱在场"] = 用址
+            出["实验出箱过滤"] = {"event_id数": len(实验出箱ids), "文数": len(实验出箱文)}
+            if 用址:
+                # 当前醒后工作区只查址箱；旧址不在这里，就不能借梦倒排复活。
+                self._梦册 = {str(d.get("candidate_id")): d for d in self.宿主.梦境账
+                              if d.get("candidate_id")}
+                问词 = sorted(self.宿主._址词(文))
+                出["词序"] = list(箱.get("词序") or [])
+                出["索引键读取"] = len(问词)
+                出["址箱词读取"] = len(问词)
+                出["搜索路径"] = "问单字／分子→当前工作区址箱→地址→太阳网络中心→连续原事件链"
+                出["排序"] = "址箱共享词→当前活 W_mem 弱权→命中节点数；不合成总分"
+                命中 = {}
+                地址命中 = {}
+                for 词 in 问词:
+                    位置们 = list((箱.get("格") or {}).get(词) or [])
+                    出["扫描数"] += len(位置们)
+                    for 位 in 位置们:
+                        地址 = str(位.get("地址") or "")
+                        址 = (箱.get("址") or {}).get(地址) or {}
+                        梦号 = str(址.get("dream_id") or "")
+                        event_id = str(位.get("event_id") or "")
+                        if not 梦号 or not event_id:
+                            continue
+                        格 = 命中.setdefault((梦号, event_id), {"共享对": 0, "共享分子": 0})
+                        格["共享分子"] += 1
+                        地址命中[地址] = 址
+                出["址箱命中"] = bool(地址命中)
+                出["命中地址"] = sorted(地址命中)
+                出["网络中心"] = sorted({str(x.get("网络中心") or "") for x in 地址命中.values()
+                                         if x.get("网络中心")})
+            else:
+                self._补梦索引()
+                问对 = set(self.宿主.对(文))
+                问分 = set(self.宿主.分子(文))
+                出["索引键读取"] = len(问对) + len(问分)
+                命中 = {}
+                for 类, 键们 in (("对", 问对), ("分", 问分)):
+                    for 键 in 键们:
+                        位置们 = self._梦倒排.get(类 + ":" + 键, set())
+                        出["扫描数"] += len(位置们)
+                        for 梦号, event_id in 位置们:
+                            格 = 命中.setdefault((梦号, event_id), {"共享对": 0, "共享分子": 0})
+                            格["共享对" if 类 == "对" else "共享分子"] += 1
+            if not 命中:
+                return 出
+            self._补文断()
+            活梦 = {self.宿主.事件ID(a): a for a in self.源断.get("梦", [])
+                    if str(getattr(a, "态", "活")) == "活"}
+            现值册 = {}
+            for 梦 in self.宿主.梦境账:
+                for c in (梦.get("推演候选") or []):
+                    cid = str(c.get("event_id") or c.get("candidate_id") or "")
+                    a = 活梦.get(cid)
+                    文c = str(c.get("文") or "")
+                    现值册[cid] = {
+                        "当前活": a is not None,
+                        "当前W_mem权": (float(getattr(a, "权", 0.0) or 0.0) if a is not None else 0.0),
+                        "当前W_mem对权和": (sum(float(self.宿主.W[k].权) for k in self.宿主.对(文c)
+                                               if k in self.宿主.W) if a is not None else 0.0),
+                    }
+            梦序 = {}
+            for (梦号, event_id), 格 in 命中.items():
+                项 = 梦序.setdefault(梦号, {"命中事件": [], "共享对": 0, "共享分子": 0})
+                项["命中事件"].append(event_id)
+                项["共享对"] = max(项["共享对"], 格["共享对"])
+                项["共享分子"] = max(项["共享分子"], 格["共享分子"])
+            for 梦号, 项 in 梦序.items():
+                梦 = self._梦册.get(梦号) or {}
+                项["最强弱权"] = max((现值册.get(str(c.get("event_id") or c.get("candidate_id") or ""),
+                                                  {}).get("当前W_mem权", 0.0)
+                                      for c in (梦.get("推演候选") or [])), default=0.0)
+            序 = sorted(梦序, key=lambda d: (-梦序[d]["共享对"], -梦序[d]["共享分子"],
+                                             -梦序[d]["最强弱权"],
+                                             -len(梦序[d]["命中事件"]), d))
+            出["候选梦场数"] = len(序)
+            出["梦场预算"] = top
+            选梦 = 序 if top is None else 序[:top]
+            出["梦场截断"] = len(选梦) < len(序)
+            for 梦号 in 选梦:
+                梦 = self._梦册.get(梦号) or {}
+                册 = 梦.get("事件册") or {}
+                链 = [str(x) for x in (梦.get("推演链") or [])]
+                候选册 = {str(c.get("candidate_id")): c for c in (梦.get("推演候选") or [])}
+                弱链 = [str(x) for x in (梦.get("弱权事件链") or [])]
+                弱事件 = [候选册[x] for x in 弱链 if x in 候选册]
+                连续 = (len(链) == len(弱链) + 1 and len(弱事件) == len(弱链))
+                for i, c in enumerate(弱事件):
+                    期望前 = 弱链[i - 1] if i else str(梦.get("candidate_id"))
+                    连续 = 连续 and str(c.get("previous_event_id")) == 期望前
+                断链 = [x for x in 链 if x not in 册]
+                连续 = 连续 and not 断链
+                命中事件 = set(梦序[梦号]["命中事件"])
+                for 位, event_id in enumerate(链):
+                    原 = 册.get(event_id)
+                    if not 原:
+                        continue
+                    原文 = str(原.get("文") or "")
+                    原event_id = str(原.get("event_id") or event_id)
+                    if (原文 in 实验出箱文 or 原event_id in 实验出箱ids
+                            or event_id in 实验出箱ids):
+                        continue
+                    相邻 = [c for c in 弱事件 if event_id in (c.get("parent_event_ids") or [])]
+                    投影权 = max((现值册.get(str(c.get("event_id") or c.get("candidate_id") or ""),
+                                             {}).get("当前W_mem权", 0.0) for c in 相邻), default=0.0)
+                    直 = 命中.get((梦号, event_id)) or {}
+                    出["原记忆"].append({
+                        "文": str(原.get("文") or ""), "event_id": event_id,
+                        "source_pin": str(原.get("source_pin") or event_id),
+                        "源": str(原.get("源") or ""), "原事件源": str(原.get("源") or ""),
+                        "题": str(原.get("题") or ""), "极": int(原.get("极", 1) or 0),
+                        "维": copy.deepcopy(原.get("维") or {}),
+                        "权": float(原.get("权", 0) or 0),
+                        "原事件权": float(原.get("权", 0) or 0),
+                        "拍": int(原.get("生", 0) or 0), "链位置": 位,
+                        "直接命中": event_id in 命中事件,
+                        "共享对": int(直.get("共享对", 0)), "共享分子": int(直.get("共享分子", 0)),
+                        "投影权": 投影权, "最强对权": 投影权,
+                        "投影源": "梦／虚", "truth": "UNKNOWN",
+                        "verification_status": "UNKNOWN", "核心正训": False,
+                        "dream_id": 梦号,
+                        "trace_id": (相邻[-1].get("trace_id") if 相邻 else 梦.get("trace_id")),
+                        "原事件": copy.deepcopy(原),
+                    })
+                梦地址 = next((a for a, x in 地址命中.items() if str(x.get("dream_id")) == 梦号), "") if 用址 else ""
+                出["梦链"].append({
+                    "dream_id": 梦号, "地址": 梦地址,
+                    "网络中心": str((地址命中.get(梦地址) or {}).get("网络中心") or "") if 梦地址 else "",
+                    "hit_event_ids": sorted(命中事件),
+                    "original_event_ids": 链, "weak_event_ids": 弱链,
+                    "trace_ids": [str(c.get("trace_id") or "") for c in 弱事件],
+                    "连续": bool(连续), "断链": 断链,
+                    "weak_weights": [float(现值册.get(str(c.get("event_id") or c.get("candidate_id") or ""),
+                                                        {}).get("当前W_mem权", 0.0)) for c in 弱事件],
+                    "generated_weak_weights": [float(c.get("弱权", c.get("权", 0)) or 0) for c in 弱事件],
+                    "weak_live": [bool(现值册.get(str(c.get("event_id") or c.get("candidate_id") or ""),
+                                                {}).get("当前活")) for c in 弱事件],
+                    "W_mem现值": [copy.deepcopy(现值册.get(str(c.get("event_id") or c.get("candidate_id") or ""),
+                                                       {"当前活": False, "当前W_mem权": 0.0, "当前W_mem对权和": 0.0}))
+                                   for c in 弱事件],
+                })
+            出["命中"] = bool(出["原记忆"])
+            出["投影命中"] = 出["命中"]
+            出["连续"] = all(x["连续"] for x in 出["梦链"]) if 出["梦链"] else False
+            出["返回原事件数"] = len(出["原记忆"])
+            出["弱权事件数"] = sum(len(x["weak_event_ids"]) for x in 出["梦链"])
+            出["省去普通联想"] = 出["命中"]
+            return 出
 
     # ---------- 视图挂载（只读） ----------
     def 注册视图(self, 名, 取数, 说明=""):
@@ -903,6 +2606,22 @@ class 记忆账:
     def 视图表_说明(self):
         return {k: v.get("说明", "") for k, v in self.视图表.items()}
 
+    # ---------- 太阳与梦境只读视图 ----------
+    def 太阳(self):
+        """太阳职衔与单维 1 尺证据；返回副本，读者不能绕账改写。"""
+        with self._锁:
+            return copy.deepcopy(self.宿主.太阳账)
+
+    def 梦境(self):
+        """逻辑复现候选；均为虚源、UNKNOWN，不是事实或核心正训样本。"""
+        with self._锁:
+            return copy.deepcopy(self.宿主.梦境账)
+
+    def 醒后址箱(self):
+        """当前工作区址箱只读副本：词序、词→地址和网络中心，不含梦全文副本。"""
+        with self._锁:
+            return copy.deepcopy(self.宿主.址箱)
+
     # ---------- 状态 ----------
     def 状态(self):
         with self._锁:
@@ -913,6 +2632,12 @@ class 记忆账:
                     "入流数": self.入流总数,
                     "在册断言": len(self.宿主.缓),
                     "W对数": len(self.宿主.W),
+                    "太阳数": len(self.宿主.太阳账),
+                    "待梦数": len(self.宿主.待梦太阳),
+                    "梦境数": len(self.宿主.梦境账),
+                    "址箱在场": bool((self.宿主.址箱 or {}).get("在场")),
+                    "址箱词数": len((self.宿主.址箱 or {}).get("词序") or []),
+                    "址箱地址数": len((self.宿主.址箱 or {}).get("址") or {}),
                     "重放行数": self.重放行数,
                     "日志": self.日志,
                     "视图": sorted(self.视图表)}

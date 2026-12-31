@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """小模型本地版 · Qt Widgets 前台。
 
-负责界面与总线交互；细胞生态页是本模型的训练过程（事件驱动、非梯度），
-模型训练页调用独立 PyTorch/Transformers/PEFT worker 做外部底座 LoRA 梯度微调。网络请求在 QRunnable 中执行。
+负责界面与总线交互；局部事件页可先只暂存工作区，显式提交后由后台低速压入
+唯一记忆账与差分主链。模型训练页调用独立 PyTorch/Transformers/PEFT worker 做外部底座 LoRA 梯度微调。网络请求在 QRunnable 中执行。
 """
 from __future__ import annotations
 
@@ -454,77 +454,8 @@ def _dim_text(dims) -> str:
 def _summary_text(summary) -> str:
     if not isinstance(summary, dict):
         return str(summary or "")
-    keys = ("ev", "末活", "总胞", "库", "权中位", "事件数", "逐拍账条数")
+    keys = ("ev", "入流总数", "账行", "事件数", "逐拍账条数", "本次落盘拍")
     return " · ".join(f"{k}={summary[k]}" for k in keys if k in summary)
-
-
-class CellView(QWidget):
-    """按细胞编号排列；/细胞 不提供空间坐标，所以不伪造位置。"""
-
-    def __init__(self):
-        super().__init__()
-        self.cells = []
-        self.selected = None
-        self.setMinimumHeight(300)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-
-    cellClicked = Signal(int)
-
-    def set_cells(self, cells):
-        self.cells = list(cells or [])
-        self.update()
-
-    def mousePressEvent(self, event):
-        idx = self._cell_at(event.position())
-        if idx is not None:
-            self.selected = idx
-            self.cellClicked.emit(idx)
-            self.update()
-        super().mousePressEvent(event)
-
-    def _geometry(self):
-        slot, radius = 58, 19
-        cols = max(1, (self.width() - 24) // slot)
-        return cols, slot, radius
-
-    def _cell_at(self, pos):
-        cols, slot, _ = self._geometry()
-        for n, cell in enumerate(self.cells):
-            row, col = divmod(n, cols)
-            cx, cy = 24 + col * slot, 34 + row * slot
-            if (pos.x() - cx) ** 2 + (pos.y() - cy) ** 2 <= 23 ** 2:
-                return cell.get("i", n)
-        return None
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor(PANEL))
-        if not self.cells:
-            p.setPen(QColor(MUTED))
-            p.drawText(self.rect(), Qt.AlignCenter, "暂无细胞数据\n新建或恢复会话后，点“刷新细胞”")
-            return
-        cols, slot, _ = self._geometry()
-        font = QFont("Consolas", 8)
-        p.setFont(font)
-        for n, cell in enumerate(self.cells):
-            row, col = divmod(n, cols)
-            cx, cy = 24 + col * slot, 34 + row * slot
-            i = cell.get("i", n)
-            alive = cell.get("alive", True)
-            color = QColor(GEN_COLORS[int(cell.get("代", 0) or 0) % len(GEN_COLORS)])
-            weight = float(cell.get("w", 1) or 1)
-            radius = max(7, min(17, 7 + 4 * weight))
-            pen = QPen(color, 2 if i != self.selected else 4)
-            p.setPen(pen)
-            if alive:
-                color.setAlpha(190)
-                p.setBrush(color)
-            else:
-                p.setBrush(QColor("#f3f4f6"))
-            p.drawEllipse(int(cx - radius), int(cy - radius), int(2 * radius), int(2 * radius))
-            p.setPen(QColor(MUTED))
-            p.drawText(int(cx - 20), int(cy - radius - 6), 40, 14, Qt.AlignCenter, str(i))
 
 
 class GroupMemberDialog(QDialog):
@@ -894,7 +825,7 @@ class MainWindow(QMainWindow):
 
     # ---------- VS Code 式工作台外壳 ----------
     PAGE_TITLES = {
-        0: "对话", 1: "细胞生态仿真", 2: "记忆 / 借阅", 3: "运行记录",
+        0: "对话", 1: "局部事件训练", 2: "局部记忆", 3: "运行记录",
         4: "产物与档案", 5: "知识库", 6: "设置", 7: "接口测量",
         8: "群聊空间", 9: "浏览器", 10: "模型训练", 11: "记忆归档",
         12: "EVA 手册 / 炉前检查", 13: "实战工作台", 14: "开发者工作台",
@@ -985,7 +916,7 @@ class MainWindow(QMainWindow):
             (layout or box).addWidget(btn)
             return btn
 
-        for index, text in ((0, "对话"), (8, "群聊"), (1, "训练 · 细胞"),
+        for index, text in ((0, "对话"), (8, "群聊"), (1, "训练 · 局部"),
                             (11, "记忆归档"), (10, "模型训练")):
             add_nav(index, text)
         self.nav_more_btn = QToolButton()
@@ -1001,7 +932,7 @@ class MainWindow(QMainWindow):
         more_lay.setSpacing(4)
         box.addWidget(self.nav_more_box)
         for index, text in ((13, "实战工作台"), (14, "开发者工作台"), (5, "知识库"),
-                            (12, "EVA 训练手册"), (2, "记忆 / 借阅"), (3, "运行记录"),
+                            (12, "EVA 训练手册"), (2, "局部记忆"), (3, "运行记录"),
                             (4, "产物与档案"), (9, "浏览器"), (7, "接口测量")):
             add_nav(index, text, more_lay)
         self.nav_more_box.setVisible(False)
@@ -1019,7 +950,7 @@ class MainWindow(QMainWindow):
         self.bus_state.setWordWrap(True)
         self.bus_state.setContentsMargins(8, 7, 0, 0)
         self.bus_state.setStyleSheet(f"color: {MUTED}; font-weight: 600;")
-        self.bus_ev = QLabel("细胞会话 —")
+        self.bus_ev = QLabel("局部记忆账 —")
         self.bus_ev.setObjectName("Muted")
         self.bus_ev.setWordWrap(True)
         self.bus_ev.setContentsMargins(8, 0, 0, 4)
@@ -4805,19 +4736,23 @@ print('已生成 验收摘要.csv 和 说明.md')
 
         self.run_job(work, ok, err, on_finished=done)
 
-    # ---------- 训练 ----------
+    # ---------- 纯局部真实文本训练 ----------
     def _build_train(self):
-        page, root = self._page("细胞生态仿真", "本模型的训练过程：事件驱动、非梯度，每拍即时更新权重与记忆，训练实时态可直接读取。外部底座的 LoRA 梯度微调请用侧栏“模型训练”。")
+        page, root = self._page(
+            "局部事件训练",
+            "当前工作／公式／中间数值可先只暂存工作区；显式提交的真实事件才进入后台慢压队列，"
+            "逐条经过 chat_ingest → 记忆账.入流 → 局部读。负反馈与失败原件不丢，唯一日志自动快照与重放。")
         metrics = QGridLayout()
         self.metric_labels = {}
-        defs = [("ev", "当前拍"), ("末活", "末活胞"), ("总胞", "总胞"),
-                ("库", "记忆库"), ("权中位", "活胞权中位"),
-                ("守恒_解幅峰", "求解 · 解幅峰"), ("自检_未解数", "自检 · 未解数"),
-                ("触发_反应数", "触发 · 反应数")]
+        defs = [("ev", "宿主拍"), ("入流总数", "累计入流"), ("账行", "唯一日志行"),
+                ("未落盘拍", "未导出事件"), ("待压入", "待压入"), ("压入中", "压入中"),
+                ("仅工作区", "仅工作区"), ("失败", "慢压失败"),
+                ("当前运行", "最近导出"), ("模式", "主链"), ("全扫", "全账扫描"), ("最近事件", "最近事件")]
         for n, (key, label) in enumerate(defs):
             box = QVBoxLayout()
             value = QLabel("—")
             value.setObjectName("Metric")
+            value.setWordWrap(True)
             cap = QLabel(label)
             cap.setObjectName("Muted")
             box.addWidget(value)
@@ -4826,110 +4761,70 @@ print('已生成 验收摘要.csv 和 说明.md')
             metrics.addLayout(box, n // 4, n % 4)
         root.addWidget(_card(metrics))
 
-        eng_card = QVBoxLayout()
-        eng_head = QHBoxLayout()
-        eng_head.addWidget(QLabel("引擎合流 · 疲惫/睡窗（睡=累，睡窗内自动归纳）"))
-        self.engine_btn = QPushButton("运行引擎")
-        self.engine_btn.setObjectName("Ghost")
-        eng_head.addWidget(self.engine_btn, alignment=Qt.AlignRight)
-        eng_card.addLayout(eng_head)
-        self.engine_state = QLabel("未运行。点“运行引擎”跑 120 拍，查看醒/睡与睡后归纳。")
-        self.engine_state.setObjectName("Muted")
-        self.engine_state.setWordWrap(True)
-        eng_card.addWidget(self.engine_state)
-        root.addWidget(_card(eng_card))
-        self.engine_btn.clicked.connect(self.run_engine_demo)
+        input_card = QVBoxLayout()
+        input_card.addWidget(_label("真实文本事件 · 每行一条", "SectionTitle"))
+        self.train_input = QPlainTextEdit()
+        self.train_input.setPlaceholderText("例如：\n今天第一次练习局部激活。\n这条负反馈也要保留。")
+        self.train_input.setMaximumBlockCount(1000)
+        input_card.addWidget(self.train_input)
+        source_row = QHBoxLayout()
+        source_row.addWidget(QLabel("来源"))
+        self.train_source = QLineEdit("界面训练")
+        self.train_source.setMaximumWidth(220)
+        source_row.addWidget(self.train_source)
+        source_row.addStretch(1)
+        input_card.addLayout(source_row)
+        root.addWidget(_card(input_card))
 
         controls = QHBoxLayout()
-        self.target_spin = QSpinBox()
-        self.target_spin.setRange(1, 100000)
-        self.target_spin.setValue(60)
-        self.target_spin.setSuffix(" 拍")
-        self.new_btn = QPushButton("新建并运行仿真")
-        self.new_btn.setObjectName("Primary")
-        self.one_click_btn = QPushButton("一键训练")
+        self.workspace_btn = QPushButton("只暂存工作区")
+        self.workspace_btn.setToolTip("当前工作、公式和中间数值只落工作区，不进入长期记忆")
+        self.one_click_btn = QPushButton("提交后台慢压并导出")
         self.one_click_btn.setObjectName("Primary")
-        self.one_click_btn.setToolTip("一次请求完成：新建细胞会话 → 跑到目标拍数 → 自动落盘；训练期间实时显示细胞态")
-        self.resume_btn = QPushButton("续跑到目标")
-        self.step_btn = QPushButton("推进 10 拍")
-        self.stop_btn = QPushButton("停止")
-        self.stop_btn.setEnabled(False)
-        self.persist_btn = QPushButton("落盘")
-        self.archive_btn = QPushButton("存检查点")
-        self.load_btn = QPushButton("读 JSON 档")
-        for w in (QLabel("目标"), self.target_spin, self.one_click_btn, self.new_btn,
-                  self.resume_btn, self.step_btn, self.stop_btn, self.persist_btn,
-                  self.archive_btn, self.load_btn):
+        self.one_click_btn.setToolTip("显式提交每行真实事件；后台逐条慢压，完成后才返回新事件与导出回执")
+        self.persist_btn = QPushButton("导出未落盘事件")
+        self.archive_btn = QPushButton("强制写唯一账快照")
+        self.retry_slow_btn = QPushButton("重试失败队列")
+        for w in (self.workspace_btn, self.one_click_btn, self.persist_btn,
+                  self.archive_btn, self.retry_slow_btn):
             controls.addWidget(w)
         controls.addStretch(1)
         root.addWidget(_card(controls))
         self.train_progress = QProgressBar()
-        self.train_progress.setRange(0, 100)
+        self.train_progress.setRange(0, 1)
         self.train_progress.setValue(0)
         root.addWidget(self.train_progress)
-        self.train_status = QLabel("点「一键训练」直接完成训练，或新建/恢复会话")
+        self.train_status = QLabel("等待真实文本；只暂存不写长期记忆，显式提交才进入后台慢压")
         self.train_status.setObjectName("Muted")
         self.train_status.setWordWrap(True)
         root.addWidget(self.train_status)
-
-        split = QHBoxLayout()
-        left = QVBoxLayout()
-        left.addWidget(QLabel("细胞序列图（按编号排列，非空间坐标）"))
-        self.cell_view = CellView()
-        left.addWidget(self.cell_view, 1)
-        self.cell_detail = QPlainTextEdit()
-        self.cell_detail.setReadOnly(True)
-        self.cell_detail.setMaximumHeight(145)
-        self.cell_detail.setPlaceholderText("点细胞查看摘要")
-        left.addWidget(self.cell_detail)
-        self.refresh_cells_btn = QPushButton("刷新细胞")
-        left.addWidget(self.refresh_cells_btn, alignment=Qt.AlignRight)
-        split.addLayout(left, 3)
-        right = QVBoxLayout()
-        right.addWidget(QLabel("当前会话 / 操作结果"))
         self.train_raw = QPlainTextEdit()
         self.train_raw.setReadOnly(True)
-        right.addWidget(self.train_raw, 1)
-        split.addLayout(right, 2)
-        root.addLayout(split, 1)
-
+        self.train_raw.setPlaceholderText("这里显示工作区凭证、真实入流、重复调用、账行增量和导出结果")
+        root.addWidget(self.train_raw, 1)
+        self.workspace_btn.clicked.connect(self.stage_workspace)
         self.one_click_btn.clicked.connect(self.one_click_train)
-        self.new_btn.clicked.connect(lambda: self.start_training(True))
-        self.resume_btn.clicked.connect(lambda: self.start_training(False))
-        self.step_btn.clicked.connect(self.step_once)
-        self.stop_btn.clicked.connect(self.train_stop.set)
         self.persist_btn.clicked.connect(self.persist_run)
-        self.archive_btn.clicked.connect(self.save_checkpoint)
-        self.load_btn.clicked.connect(self.load_checkpoint)
-        self.refresh_cells_btn.clicked.connect(self.refresh_cells)
-        self.cell_view.cellClicked.connect(self._show_cell)
-
-    def _show_cell(self, index):
-        cell = next((c for c in self.cell_view.cells if c.get("i") == index), None)
-        self.cell_detail.setPlainText(_json_text(cell) if cell else f"未找到细胞 {index}")
+        self.archive_btn.clicked.connect(self.save_snapshot)
+        self.retry_slow_btn.clicked.connect(self.retry_slow_failed)
 
     def _update_brief(self, brief):
         if not isinstance(brief, dict):
             return
-        train = brief.get("训练") if isinstance(brief.get("训练"), dict) else {}
-        for key, label in self.metric_labels.items():
-            if key == "ev":
-                value = brief.get("ev")
-            else:
-                value = brief.get(key, train.get(key))
+        slow = brief.get("慢压缩") if isinstance(brief.get("慢压缩"), dict) else {}
+        for key, label in getattr(self, "metric_labels", {}).items():
+            value = slow.get(key) if key in ("待压入", "压入中", "仅工作区", "失败") else brief.get(key)
             label.setText("—" if value is None else str(value))
-        ev = brief.get("ev", 0)
-        self.bus_ev.setText(f"ev {ev} · 活胞 {brief.get('末活', '—')} · 库 {brief.get('库', '—')}")
-        target = self.target_spin.value()
-        self.train_progress.setValue(max(0, min(100, int(100 * ev / max(1, target)))))
+        ev = brief.get("ev", brief.get("拍", 0))
+        self.bus_ev.setText(
+            f"局部账 · 拍 {ev} · 入流 {brief.get('入流总数', '—')} · 账行 {brief.get('账行', '—')} · "
+            f"慢压待 {slow.get('待压入', '—')}／失败 {slow.get('失败', '—')}")
         current = brief.get("当前运行")
         pending = brief.get("未落盘拍")
-        if current:
-            if getattr(self, "_one_click_active", False):
-                self.train_status.setText(
-                    f"一键训练中：ev={ev}/{target} 拍 · {current} · 未落盘 {pending or 0} 拍")
-            else:
-                self.train_status.setText(f"当前运行：{current} · 未落盘 {pending or 0} 拍")
+        if current and not getattr(self, "_one_click_active", False):
+            self.train_status.setText(
+                f"当前导出：{current} · 未导出 {pending or 0} 条；唯一账已自动保存 · "
+                f"工作区 {slow.get('仅工作区', 0)} · 待压 {slow.get('待压入', 0)} · 失败 {slow.get('失败', 0)}")
 
     def _set_bus_state(self, text, color=MUTED):
         self.bus_state.setText(text)
@@ -4937,409 +4832,116 @@ print('已生成 验收摘要.csv 和 说明.md')
 
     def _set_training_controls(self, running):
         self.train_running = running
-        for btn in (self.one_click_btn, self.new_btn, self.resume_btn, self.step_btn,
-                    self.persist_btn, self.archive_btn, self.load_btn, self.refresh_cells_btn):
+        for btn in (self.workspace_btn, self.one_click_btn, self.persist_btn,
+                    self.archive_btn, self.retry_slow_btn):
             btn.setEnabled(not running)
-        self.stop_btn.setEnabled(running)
 
-    def run_engine_demo(self):
-        """界面接总线：新建一式会话并推进，显示的就是总线里的那个会话。"""
-        if getattr(self, "engine_job_running", False):
+    def stage_workspace(self):
+        """每行只暂存工作区；这个按钮绝不提交长期记忆慢压。"""
+        if self.train_running:
             return
-        self.engine_job_running = True
-        self.engine_btn.setEnabled(False)
-        self.engine_state.setText("正在经总线推进一式会话（120 拍）…")
+        rows = [x.strip() for x in self.train_input.toPlainText().splitlines() if x.strip()]
+        if not rows:
+            self.show_error("工作区", "请先输入至少一条非空当前工作、公式或中间数值，每行一条。")
+            return
+        self._one_click_active = False
+        self._set_training_controls(True)
+        self.train_progress.setRange(0, 0)
+        self.train_status.setText(f"正在只暂存 {len(rows)} 条；不写长期记忆…")
 
         def work(_progress):
-            self.bus._request("/新跑", payload={"mode": "yishi", "拍数": 0})
-            self.bus._request("/拍", params={"n": 120})
-            st = self.bus._request("/状态")
-            return {"rc": 0, "状态": st,
-                    "lines": [f"{st.get('种类', '一式断言')} {st.get('状态行', '')}  睡后={st.get('睡后')}"],
-                    "tail": ""}
+            source = self.train_source.text().strip() or "工作区"
+            receipts = [self.bus.workspace_stage(text, source=source) for text in rows]
+            return {"回执": receipts, "摘要": self.bus.status()}
 
-        def ok(result):
-            self.engine_job_running = False
-            self.engine_btn.setEnabled(True)
-            lines = result.get("lines") or []
-            if not lines:
-                self.engine_state.setText(f"引擎没有返回状态（rc={result.get('rc')}）。\n"
-                                          + result.get("tail", ""))
-                return
-            self.engine_state.setText("\n".join(lines))
-            睡 = any(x.lstrip().startswith("睡") or " 睡" in x for x in lines)
-            self.engine_state.setStyleSheet("color:#e3b341;" if 睡 else "color:#4cc38a;")
+        def ok(data):
+            self.train_progress.setRange(0, 1)
+            self.train_progress.setValue(1)
+            self._set_training_controls(False)
+            self._update_brief(data.get("摘要") or {})
+            self.train_raw.setPlainText(_json_text(data))
+            receipts = data.get("回执") or []
+            self.train_status.setText(
+                f"已只暂存 {len(receipts)} 条；长期记忆未提交，可在原始 JSON 中查看工作区凭证")
 
         def err(msg):
-            self.engine_job_running = False
-            self.engine_btn.setEnabled(True)
-            self.engine_state.setText("引擎运行失败：" + str(msg)[:300])
-            self.show_error("引擎合流", str(msg))
+            self.train_progress.setRange(0, 1)
+            self.train_progress.setValue(0)
+            self._set_training_controls(False)
+            self.train_status.setText("工作区暂存中断：" + msg)
+            self.show_error("工作区暂存中断", msg)
 
         self.run_job(work, ok, err)
 
-    # ---------- 场域编程：真实工作记忆与睡窗 ----------
-    def _build_field_code(self):
-        page, root = self._page(
-            "场域编程 · 工作记忆与睡窗",
-            "只组合已登记片段并真实验证；成功/失败进入同一式工作引擎，睡中拒工，复位自动归纳。")
-        columns = QHBoxLayout()
-        root.addLayout(columns, 1)
-        left = QVBoxLayout()
-        right = QVBoxLayout()
-        columns.addWidget(_card(left), 3)
-        columns.addWidget(_card(right), 2)
-
-        left.addWidget(_label("工作请求", "SectionTitle"))
-        self.field_code_need = QPlainTextEdit()
-        self.field_code_need.setPlainText("统计表格行列并输出 JSON")
-        self.field_code_need.setMaximumBlockCount(50)
-        self.field_code_need.setMaximumHeight(82)
-        left.addWidget(self.field_code_need)
-        input_row = QHBoxLayout()
-        input_row.addWidget(QLabel("DATA 内输入"))
-        self.field_code_input = QLineEdit("三行两列.csv")
-        self.field_code_input.setPlaceholderText("可留空；相对小模型 DATA 目录")
-        input_row.addWidget(self.field_code_input, 1)
-        left.addLayout(input_row)
-        left.addWidget(_label("验证断言 · 每行一条，最多 10 条", "SectionTitle"))
-        self.field_code_asserts = QPlainTextEdit()
-        self.field_code_asserts.setPlainText(
-            r'regex:"rows"\s*:\s*3' + "\n" + r'regex:"cols"\s*:\s*2')
-        self.field_code_asserts.setMaximumBlockCount(20)
-        self.field_code_asserts.setMaximumHeight(105)
-        left.addWidget(self.field_code_asserts)
-        self.field_code_run_btn = QPushButton("组合并真实验证")
-        self.field_code_run_btn.setObjectName("Primary")
-        self.field_code_run_btn.clicked.connect(self.run_field_code)
-        left.addWidget(self.field_code_run_btn, alignment=Qt.AlignRight)
-        left.addWidget(_label("本次真实裁决 / 代码（有界显示）", "SectionTitle"))
-        self.field_code_result = QPlainTextEdit()
-        self.field_code_result.setObjectName("DevJson")
-        self.field_code_result.setReadOnly(True)
-        self.field_code_result.setUndoRedoEnabled(False)
-        self.field_code_result.setMaximumBlockCount(400)
-        self.field_code_result.setPlaceholderText("尚未执行；失败或未验证不会在这里伪造代码。")
-        left.addWidget(self.field_code_result, 1)
-
-        right.addWidget(_label("记忆权/工作权 · 并列轮次", "SectionTitle"))
-        self.field_code_round_state = QLabel("尚未执行真实组合；记忆权五维并列、工作权当前事件现展开。")
-        self.field_code_round_state.setWordWrap(True)
-        right.addWidget(self.field_code_round_state)
-        self.field_code_mod_view = QPlainTextEdit()
-        self.field_code_mod_view.setObjectName("DevJson")
-        self.field_code_mod_view.setReadOnly(True)
-        self.field_code_mod_view.setUndoRedoEnabled(False)
-        self.field_code_mod_view.setMaximumBlockCount(80)
-        self.field_code_mod_view.setMaximumHeight(150)
-        self.field_code_mod_view.setPlaceholderText("尚未执行；这里只显示真实响应中的记忆权证词/工作权，不显示编造权重。")
-        right.addWidget(self.field_code_mod_view)
-        right.addWidget(_label("一式疲惫 / 睡窗", "SectionTitle"))
-        self.field_code_sleep_state = QLabel("尚未读取；进入本页时按需查询，不使用周期刷新。")
-        self.field_code_sleep_state.setWordWrap(True)
-        right.addWidget(self.field_code_sleep_state)
-        sleep_buttons = QHBoxLayout()
-        self.field_code_refresh_btn = QPushButton("刷新状态")
-        self.field_code_refresh_btn.setObjectName("Ghost")
-        self.field_code_refresh_btn.clicked.connect(self.refresh_field_code)
-        self.field_code_sleep_btn = QPushButton("推进睡窗")
-        self.field_code_sleep_btn.setEnabled(False)
-        self.field_code_sleep_btn.clicked.connect(self.advance_field_code_sleep)
-        sleep_buttons.addWidget(self.field_code_refresh_btn)
-        sleep_buttons.addWidget(self.field_code_sleep_btn)
-        right.addLayout(sleep_buttons)
-        right.addWidget(_label("最近一次自动归纳", "SectionTitle"))
-        self.field_code_summary = QPlainTextEdit()
-        self.field_code_summary.setObjectName("DevJson")
-        self.field_code_summary.setReadOnly(True)
-        self.field_code_summary.setUndoRedoEnabled(False)
-        self.field_code_summary.setMaximumBlockCount(300)
-        self.field_code_summary.setPlaceholderText("暂无归纳；只有真实睡窗复位才会生成。")
-        right.addWidget(self.field_code_summary, 1)
-        right.addWidget(_label("事件批完整保留用于重启重放；这里仅显示最近一条归纳，避免全量历史反复渲染。"))
-        self._field_code_busy = False
-        self._field_code_generation = 0
-        self._field_code_sleeping = False
-        self._field_code_rounds = {"动作轮": None, "生效轮": None, "快照轮": 0,
-                                   "α": None, "过程源": 0}
-        self._field_code_paint_rounds()
-
-    def _field_code_paint_rounds(self):
-        r = self._field_code_rounds
-        lines = []
-        if r["动作轮"] is None:
-            lines.append("尚未执行真实组合；记忆权五维并列、工作权当前事件现展开。")
-        else:
-            lines.append(f"最近动作：第 {r['动作轮']} 轮动作 → 第 {r['生效轮']} 轮生效")
-        alpha = "—" if r["α"] is None else f"{r['α']:.2f}"
-        lines.append(f"快照第 {r['快照轮']} 轮 · α={alpha} · 求值过程源 {r['过程源']} 项")
-        lines.append("不写权重结果：每次从当前证据过程现展开；本轮新资料只影响下一轮。")
-        text = "\n".join(lines)
-        if self.field_code_round_state.text() != text:
-            self.field_code_round_state.setText(text)
-
-    def _field_code_mod_text(self, data, strategy):
-        """只渲染真实响应里的记忆权证词/工作权：不合成标量，不写编造权重。"""
-        lines = [f"记忆权/工作权（第 {strategy.get('动作轮')} 轮动作，五维并列出证）"]
-        frags = data.get("片段") or []
-        证 = data.get("记忆权") or {}
-        for frag in frags[:8]:
-            fid = frag.get("id")
-            维 = (证.get(fid) or {}).get("维") or {}
-            lines.append(f"{fid}  {frag.get('name', '')}  "
-                         + (" ".join(f"{k}={v}" for k, v in 维.items()) or "—"))
-        if len(frags) > 8:
-            lines.append(f"… 链上其余 {len(frags) - 8} 个片段折叠")
-        if not frags:
-            lines.append("本次无链上片段（未验证或已拒绝）；只显示轮次，不列证词明细。")
-        过程 = (getattr(self, "_field_code_rounds", {}) or {}).get("过程源", 0)
-        lines.append(f"下一轮从当前求值过程现展开（快照不存调制结果）；过程源 {过程} 项")
-        return self._field_code_bounded("\n".join(lines))
-
-    @staticmethod
-    def _field_code_bounded(value):
-        text = str(value or "")
-        return text if len(text) <= 20000 else text[:19980] + "\n… 已截断"
-
-    def _field_code_sync_buttons(self):
-        busy = self._field_code_busy
-        self.field_code_run_btn.setEnabled(not busy)
-        self.field_code_refresh_btn.setEnabled(not busy)
-        self.field_code_sleep_btn.setEnabled(not busy and self._field_code_sleeping)
-
-    def _field_code_apply_state(self, data):
-        if not isinstance(data, dict):
-            return
-        sleep = data.get("睡窗") if isinstance(data.get("睡窗"), dict) else {}
-        self._field_code_sleeping = bool(sleep.get("睡"))
-        state = (f"{sleep.get('状态行', '未返回疲劳状态')} · 拍 {sleep.get('拍', '—')}\n"
-                 f"工作事件 {data.get('工作事件数', 0)} · 已归纳游标 {data.get('归纳游标', 0)}")
-        if self.field_code_sleep_state.text() != state:
-            self.field_code_sleep_state.setText(state)
-        self.field_code_sleep_state.setStyleSheet(
-            "color:#e3b341;" if self._field_code_sleeping else "color:#4cc38a;")
-        rows = data.get("归纳账") if isinstance(data.get("归纳账"), list) else []
-        latest = data.get("最近归纳") or (rows[-1] if rows else None)
-        summary = self._field_code_bounded(
-            json.dumps(latest, ensure_ascii=False, indent=2) if latest else "暂无已完成的睡窗归纳。")
-        if self.field_code_summary.toPlainText() != summary:
-            self.field_code_summary.setPlainText(summary)
-        # 执行响应没有「快照/学习/最近策略」键：缺键时保留已有轮次，不清零、不编造。
-        snap = data.get("快照") if isinstance(data.get("快照"), dict) else None
-        if snap:
-            self._field_code_rounds["快照轮"] = int(snap.get("轮", 0))
-            过程 = snap.get("求值过程") if isinstance(snap.get("求值过程"), dict) else {}
-            self._field_code_rounds["过程源"] = len(过程)
-        learn = data.get("学习") if isinstance(data.get("学习"), dict) else None
-        if learn:
-            self._field_code_rounds["α"] = float(learn.get("α", 0.0))
-        recent = data.get("最近策略") if isinstance(data.get("最近策略"), dict) else None
-        if recent and "动作轮" in recent:
-            self._field_code_rounds["动作轮"] = int(recent["动作轮"])
-            self._field_code_rounds["生效轮"] = int(recent.get("生效轮", 0))
-        self._field_code_paint_rounds()
-        self._field_code_sync_buttons()
-
-    def _field_code_start(self, operation, on_ok):
-        if self._field_code_busy or self._closing:
-            return
-        self._field_code_busy = True
-        self._field_code_generation += 1
-        generation = self._field_code_generation
-        bus = self.bus
-        self._field_code_sync_buttons()
-
-        def work(_progress):
-            return operation(bus)
-
-        def ok(data):
-            if generation != self._field_code_generation or bus is not self.bus or self._closing:
-                return
-            on_ok(data)
-
-        def err(msg):
-            if generation != self._field_code_generation or bus is not self.bus or self._closing:
-                return
-            text = self._field_code_bounded("请求失败：" + msg)
-            self.field_code_result.setPlainText(text)
-            self.field_code_sleep_state.setText(self._field_code_bounded("状态未更新：" + msg))
-
-        def finished():
-            if generation != self._field_code_generation:
-                return
-            self._field_code_busy = False
-            self._field_code_sync_buttons()
-
-        self.run_job(work, ok, err, on_finished=finished)
-
-    def refresh_field_code(self):
-        self._field_code_start(lambda bus: bus.field_code_status(), self._field_code_apply_state)
-
-    def run_field_code(self):
-        if self._field_code_busy:
-            return
-        need = self.field_code_need.toPlainText().strip()
-        asserts = [x.strip() for x in self.field_code_asserts.toPlainText().splitlines() if x.strip()]
-        if not need or not (1 <= len(asserts) <= 10):
-            self.field_code_result.setPlainText("需求不能为空；断言必须为 1–10 条，每行一条。")
-            return
-        payload = {"需求": need, "断言": asserts,
-                   "输入": self.field_code_input.text().strip(),
-                   "功能": "代码/表格", "目标": "str"}
-
-        def ok(data):
-            self._field_code_apply_state(data)
-            lines = [f"状态：{data.get('状态', '未知')}",
-                     f"成品：{data.get('文件') or '无'}",
-                     f"原因：{data.get('原因') or '无'}"]
-            strategy = data.get("策略组") if isinstance(data.get("策略组"), dict) else {}
-            if strategy:
-                self._field_code_rounds.update({
-                    "动作轮": int(strategy.get("动作轮", 0)),
-                    "生效轮": int(strategy.get("生效轮", 0)),
-                    "快照轮": int(strategy.get("生效轮", 0)),
-                    "α": float(strategy.get("融合系数", 0.0)),
-                    "过程源": len((data.get("快照") or {}).get("求值过程") or {})})
-                self._field_code_paint_rounds()
-                self.field_code_mod_view.setPlainText(
-                    self._field_code_mod_text(data, strategy))
-                lines.append(f"轮次：动作轮 {strategy.get('动作轮')} → 生效轮 {strategy.get('生效轮')}"
-                             "（记忆权/工作权现展开；本轮新资料只影响下一轮）")
-            else:
-                self.field_code_mod_view.setPlainText(
-                    "本次未产生策略组（已拒绝或无可用类型链）；不显示编造权重与轮次。")
-            if data.get("代码"):
-                lines.extend(["", "代码：", str(data["代码"])])
-            self.field_code_result.setPlainText(self._field_code_bounded("\n".join(lines)))
-
-        self._field_code_start(lambda bus: bus.field_code(payload), ok)
-
-    def advance_field_code_sleep(self):
-        if not self._field_code_sleeping:
-            self.field_code_result.setPlainText("当前不在真实睡窗，不能凭空推进或伪造归纳。")
-            return
-
-        def ok(data):
-            self._field_code_apply_state(data)
-            sleep = data.get("睡窗") if isinstance(data.get("睡窗"), dict) else {}
-            self.field_code_result.setPlainText(self._field_code_bounded(
-                f"已推进 {data.get('走了', 0)} 个空拍；{sleep.get('状态行', '')}\n"
-                "复位归纳显示在右侧；完整事件账仍保留在 DATA/场域编程/场状态.json。"))
-
-        self._field_code_start(lambda bus: bus.field_code_sleep(3), ok)
-
-    def one_click_train(self):
-        """一键训练接口：新建细胞会话→服务端跑到目标拍数→自动落盘；期间 500ms 轮询实时态。"""
+    def retry_slow_failed(self):
         if self.train_running:
             return
-        target = self.target_spin.value()
-        self.train_stop.clear()
+        self._one_click_active = False
+        self._set_training_controls(True)
+        self.train_progress.setRange(0, 0)
+        self.train_status.setText("正在把失败原件重新放入慢压队列；原错误仍留在历史回执中…")
+
+        def work(_progress):
+            return {"回执": self.bus.workspace_retry_failed(), "摘要": self.bus.status()}
+
+        def ok(data):
+            self.train_progress.setRange(0, 1)
+            self.train_progress.setValue(1)
+            self._set_training_controls(False)
+            self._update_brief(data.get("摘要") or {})
+            self.train_raw.setPlainText(_json_text(data))
+            self.train_status.setText(f"已重新入队 {int((data.get('回执') or {}).get('重试', 0))} 条失败原件")
+
+        def err(msg):
+            self.train_progress.setRange(0, 1)
+            self.train_progress.setValue(0)
+            self._set_training_controls(False)
+            self.train_status.setText("失败队列重试中断：" + msg)
+            self.show_error("失败队列重试中断", msg)
+
+        self.run_job(work, ok, err)
+
+    def one_click_train(self):
+        """每行真实文本显式提交工作区，由后台慢压进唯一记忆账。"""
+        if self.train_running:
+            return
+        text = self.train_input.toPlainText().strip()
+        rows = [x.strip() for x in text.splitlines() if x.strip()]
+        if not rows:
+            self.show_error("文本训练", "请先输入至少一条非空真实事件，每行一条。")
+            return
         self._one_click_active = True
         self._set_training_controls(True)
         self.status_timer.start(500)
-        self.train_status.setText(f"一键训练中：0/{target} 拍（训练实时态每 0.5 秒刷新）…")
+        self.train_progress.setRange(0, 0)
+        self.train_status.setText(f"已提交 {len(rows)} 条到工作区；后台正在逐条慢压，完成后才导出…")
 
         def work(_progress):
-            return self.bus.one_click_train(ticks=target, persist=True, resume=False)
+            return self.bus.one_click_train(texts=rows, persist=True,
+                                            source=self.train_source.text().strip() or "界面训练")
 
         def ok(data):
             self._one_click_active = False
             self.status_timer.start(5000)
-            brief = (data or {}).get("摘要") or (data or {}).get("状态") or data or {}
-            self._update_brief(brief)
+            self.train_progress.setRange(0, 1)
+            self.train_progress.setValue(1)
+            self._update_brief((data or {}).get("摘要") or data or {})
+            self.train_raw.setPlainText(_json_text(data))
             persist = data.get("落盘") if isinstance(data.get("落盘"), dict) else {}
-            ev = data.get("ev", "?")
-            if persist.get("目录"):
-                self.train_status.setText(
-                    f"一键训练完成：ev={ev}（目标 {data.get('目标')}），已落盘 {persist.get('目录')}。")
-            elif persist.get("跳过"):
-                self.train_status.setText(
-                    f"一键训练完成：ev={ev}（目标 {data.get('目标')}），{persist.get('原因', '无新拍')}。")
-            else:
-                self.train_status.setText(f"一键训练完成：ev={ev}（目标 {data.get('目标')}）。")
+            self.train_status.setText(
+                f"完成：新事件 {data.get('新事件', 0)} · 重复调用 {data.get('重复调用', 0)} · "
+                f"账行增量 {data.get('账行增量', 0)} · 导出 {persist.get('目录', '未导出')}")
             self._set_training_controls(False)
-            self.refresh_cells()
+            self.refresh_runs()
 
         def err(msg):
             self._one_click_active = False
             self.status_timer.start(5000)
+            self.train_progress.setRange(0, 1)
+            self.train_progress.setValue(0)
             self._set_training_controls(False)
-            self.train_status.setText("一键训练中断：" + msg)
-            self.show_error("一键训练中断", msg)
-
-        self.run_job(work, ok, err)
-
-    def start_training(self, is_new):
-        if self.train_running:
-            return
-        target = self.target_spin.value()
-        self.train_stop.clear()
-        self._set_training_controls(True)
-        self.train_status.setText("正在新建…" if is_new else "正在续跑…")
-
-        def work(progress):
-            last = None
-            if is_new:
-                last = self.bus.new_run(0)
-                progress(last)
-            else:
-                # 不能用界面上一次的 ev 或空结果推算：停止分片、其他客户端、
-                # 服务重启都可能改变后端会话。续跑前以服务端真实状态为准。
-                last = self.bus.status()
-                progress(last)
-            already = int((last or {}).get("ev", 0) or 0) >= target
-            for _ in range(100000):
-                if self.train_stop.is_set():
-                    break
-                ev = int((last or {}).get("ev", 0) or 0)
-                if ev >= target:
-                    break
-                n = min(10, target - ev)
-                last = self.bus.step(n)
-                progress(last)
-            return {"last": last, "stopped": self.train_stop.is_set(),
-                    "target": target, "already": already}
-
-        def on_progress(data):
-            self._update_brief((data or {}).get("摘要", data))
-
-        def ok(result):
-            last = result.get("last") or {}
-            self._update_brief(last.get("摘要", last))
-            ev = last.get("ev", "?")
-            if result.get("stopped"):
-                self.train_status.setText(f"已在分片边界停止于 ev={ev}；点“落盘”保存跨重启断点。")
-            elif result.get("already"):
-                self.train_status.setText(f"后端 ev={ev} 已达到或超过目标 {result.get('target')}；请调大目标。")
-            else:
-                self.train_status.setText(f"已到目标 ev={ev}；继续请调大目标拍数。")
-            self._set_training_controls(False)
-            self.refresh_cells()
-
-        def err(msg):
-            self._set_training_controls(False)
-            self.train_status.setText("推进中断：" + msg)
-            self.show_error("训练中断", msg)
-
-        self.run_job(work, ok, err, on_progress)
-
-    def step_once(self):
-        if self.train_running:
-            return
-        self.step_btn.setEnabled(False)
-
-        def work(_progress):
-            return self.bus.step(10)
-
-        def ok(data):
-            self._update_brief(data.get("摘要", data))
-            self.train_status.setText(f"已推进到 ev={data.get('ev')}；落盘可保存断点。")
-            self.step_btn.setEnabled(True)
-            self.refresh_cells()
-
-        def err(msg):
-            self.step_btn.setEnabled(True)
-            self.show_error("推进失败", msg)
+            self.train_status.setText("文本入流中断：" + msg)
+            self.show_error("文本入流中断", msg)
 
         self.run_job(work, ok, err)
 
@@ -5356,14 +4958,12 @@ print('已生成 验收摘要.csv 和 说明.md')
             if generation != self._status_generation:
                 return
             self._update_brief(data)
-            self._set_bus_state("总线已连 · 会话中", OK)
+            self._set_bus_state("总线已连 · 工作区＋唯一记忆账", OK)
 
         def err(msg):
             if generation != self._status_generation:
                 return
-            if "尚未新建模型" in msg or "HTTP 400" in msg:
-                self._set_bus_state("总线已连 · 尚无会话", OK)
-            elif not quiet:
+            if not quiet:
                 self._set_bus_state("连接失败", ERR)
                 self.show_error("连接失败", msg)
             else:
@@ -5371,122 +4971,87 @@ print('已生成 验收摘要.csv 和 说明.md')
 
         self.run_job(work, ok, err)
 
-    def refresh_cells(self):
-        def work(_progress):
-            return self.bus.cells()
-
-        def ok(rows):
-            self.cell_view.set_cells(rows)
-            self.train_raw.setPlainText(f"细胞 {len(rows or [])} 个\n点圆点可查看摘要")
-
-        self.run_job(work, ok, lambda msg: self.train_raw.setPlainText("细胞读取失败：" + msg))
-
     def persist_run(self):
         def work(_progress):
             return self.bus.archive()
 
         def ok(data):
             self._update_brief(data.get("状态", {}))
-            name = data.get("目录", "?")
             self.train_raw.setPlainText(_json_text(data))
             self.train_status.setText(
-                f"{'断点已在' if data.get('重复落盘') else '已落盘'}：{name} · 账内 {data.get('累计拍', data.get('拍'))} 拍"
-                + (" · 旧检查点分支已另存" if data.get("分支另存") else ""))
+                f"{'视图已在' if data.get('重复落盘') else '已导出'}：{data.get('目录', '?')} · "
+                f"累计 {data.get('累计拍', data.get('拍'))} 条；唯一账不依赖此导出恢复")
             self.refresh_runs()
 
         self.run_job(work, ok)
 
-    def save_checkpoint(self):
-        self.run_job(lambda _p: self.bus.save(),
-                     lambda data: self.train_raw.setPlainText(_json_text(data)))
-
-    def load_checkpoint(self):
-        start = self._service_dir()
-        path, _ = QFileDialog.getOpenFileName(self, "选择存档 JSON", start, "JSON (*.json)")
-        if not path:
-            return
-        try:
-            payload = os.path.relpath(path, start) if start and os.path.commonpath([path, start]) == start else path
-        except ValueError:
-            payload = path
-
-        def work(_p):
-            return self.bus.load(payload)
-
+    def save_snapshot(self):
         def ok(data):
-            self._update_brief(data)
-            self.train_status.setText(f"已读档，ev={data.get('ev')}；可继续推进并落盘。")
-            self.refresh_cells()
+            self.train_raw.setPlainText(_json_text(data))
+            self.train_status.setText(
+                f"唯一账快照已写：{data.get('档')} · 账行 {data.get('账行')}；重开自动接尾段")
+        self.run_job(lambda _p: self.bus.save(), ok)
 
-        self.run_job(work, ok)
-
-    # ---------- 记忆 / 借阅 ----------
+    # ---------- 局部记忆 ----------
     def _build_memory(self):
-        page, root = self._page("记忆 / 借阅", "读取当前会话的真实反应记忆与借阅证；尚未新建模型时会返回 400。")
+        page, root = self._page(
+            "局部记忆", "输入问题或事件，只读取它点亮的当前断言、差分与联想；不提供胞号或全账倾倒。")
         row = QHBoxLayout()
-        self.mem_cell_edit = QLineEdit()
-        self.mem_cell_edit.setPlaceholderText("胞号，留空=全部")
-        self.mem_cell_edit.setMaximumWidth(170)
+        self.mem_text_edit = QLineEdit()
+        self.mem_text_edit.setPlaceholderText("输入要局部读取的文本")
         self.mem_limit_spin = QSpinBox()
         self.mem_limit_spin.setRange(1, 5000)
         self.mem_limit_spin.setValue(200)
-        mem_btn = QPushButton("查记忆")
-        borrow_btn = QPushButton("查借阅证")
+        mem_btn = QPushButton("局部读取")
         mem_btn.clicked.connect(self.query_memory)
-        borrow_btn.clicked.connect(self.query_borrows)
-        row.addWidget(QLabel("胞号"))
-        row.addWidget(self.mem_cell_edit)
-        row.addWidget(QLabel("条数"))
+        self.mem_text_edit.returnPressed.connect(self.query_memory)
+        row.addWidget(self.mem_text_edit, 1)
+        row.addWidget(QLabel("联想上限"))
         row.addWidget(self.mem_limit_spin)
         row.addWidget(mem_btn)
-        row.addWidget(borrow_btn)
-        row.addStretch(1)
         root.addLayout(row)
         self.memory_status = QLabel("尚未查询")
         self.memory_status.setObjectName("Muted")
         root.addWidget(self.memory_status)
-        self.memory_table = QTableWidget(0, 8)
-        self.memory_table.setHorizontalHeaderLabels(["胞", "ev", "模", "符", "维(字/码/色/声/构)", "强", "来源", "摘要"])
-        self.memory_table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
+        self.memory_table = QTableWidget(0, 6)
+        self.memory_table.setHorizontalHeaderLabels(["文", "源", "拍", "共享对", "共享分子", "最强对权"])
+        self.memory_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.memory_table.setAlternatingRowColors(True)
         self.memory_table.itemSelectionChanged.connect(self._memory_selected)
         root.addWidget(self.memory_table, 3)
         self.memory_detail = QPlainTextEdit()
         self.memory_detail.setReadOnly(True)
-        self.memory_detail.setMaximumHeight(150)
+        self.memory_detail.setMaximumHeight(240)
         root.addWidget(self.memory_detail)
-        self.borrow_table = QTableWidget(0, 4)
-        self.borrow_table.setHorizontalHeaderLabels(["借者", "原主", "ev", "完整记录"])
-        self.borrow_table.setMaximumHeight(170)
-        root.addWidget(self.borrow_table, 1)
         self._memory_rows = []
+        self._memory_payload = {}
 
     def query_memory(self):
-        cell = self.mem_cell_edit.text().strip()
-        try:
-            cell_n = int(cell) if cell else None
-        except ValueError:
-            self.show_error("参数", "胞号必须是整数")
+        text = self.mem_text_edit.text().strip()
+        if not text:
+            self.show_error("局部记忆", "请输入要读取的文本；空文本不会退回全账扫描。")
             return
 
         def work(_p):
-            return self.bus.memory(cell_n, self.mem_limit_spin.value())
+            return self.bus.memory(text, self.mem_limit_spin.value())
 
         def ok(data):
-            if isinstance(data, dict):
-                rows = data.get("条", data.get("记忆", []))
-                total = data.get("总条", len(rows))
-            else:
-                rows, total = data or [], len(data or [])
+            rows = data.get("条", []) if isinstance(data, dict) else []
             self._memory_rows = rows or []
+            self._memory_payload = data if isinstance(data, dict) else {}
             self.memory_table.setRowCount(len(self._memory_rows))
             for r, item in enumerate(self._memory_rows):
-                values = [item.get("胞", ""), item.get("ev", ""), item.get("模", ""),
-                          item.get("符", ""), _dim_text(item.get("维")), item.get("强", ""),
-                          item.get("来源", item.get("sha", "")), _json_text(item)[:120]]
+                values = [item.get("文", ""), item.get("源", ""), item.get("拍", ""),
+                          item.get("共享对", ""), item.get("共享分子", ""), item.get("最强对权", "")]
                 for c, value in enumerate(values):
-                    self.memory_table.setItem(r, c, QTableWidgetItem("" if value is None else str(value)))
-            self.memory_status.setText(f"显示 {len(rows)} / 共 {total} 条；点行查看完整 JSON")
+                    self.memory_table.setItem(r, c, QTableWidgetItem(str(value)))
+            current = self._memory_payload.get("当前") or {}
+            self.memory_status.setText(
+                f"在册={current.get('在册')} · 当前权={current.get('当前浮点权')} · "
+                f"局部联想 {len(rows)} 条 · 全扫={self._memory_payload.get('全扫')}")
+            self.memory_detail.setPlainText(_json_text({
+                "当前": current, "差分": self._memory_payload.get("差分"),
+                "局部痕": self._memory_payload.get("局部痕")}))
 
         self.run_job(work, ok)
 
@@ -5495,35 +5060,12 @@ print('已生成 验收摘要.csv 和 说明.md')
         if 0 <= row < len(self._memory_rows):
             self.memory_detail.setPlainText(_json_text(self._memory_rows[row]))
 
-    def query_borrows(self):
-        def work(_p):
-            return self.bus.borrows()
-
-        def ok(rows):
-            if isinstance(rows, dict):
-                rows = rows.get("借阅", rows.get("borrow", []))
-            rows = rows or []
-            self.borrow_table.setRowCount(len(rows))
-            for r, item in enumerate(rows):
-                if isinstance(item, dict):
-                    values = [item.get("借者", item.get("借", "")),
-                              item.get("原主", item.get("主", "")), item.get("ev", ""), _json_text(item)]
-                else:
-                    values = ["", "", "", str(item)]
-                for c, value in enumerate(values):
-                    self.borrow_table.setItem(r, c, QTableWidgetItem(str(value)))
-
-        self.run_job(work, ok)
-
     # ---------- 历史运行 / 日志 / 音符 ----------
     def _build_runs(self):
-        page, root = self._page("运行记录与音符", "只有带“可恢复断点”的新运行能恢复；旧 CLI 日志可查看、可生成音符，但不能还原细胞状态。")
+        page, root = self._page("运行记录与音符", "历史目录只是只读导出视图；续练始终由唯一记忆账自动重放，不从旧目录恢复另一套状态。")
         row = QHBoxLayout()
         refresh = QPushButton("刷新列表")
         refresh.clicked.connect(self.refresh_runs)
-        resume = QPushButton("恢复选中运行")
-        resume.setObjectName("Primary")
-        resume.clicked.connect(self.resume_selected_run)
         persist = QPushButton("落盘当前会话")
         persist.clicked.connect(self.persist_run)
         log_btn = QPushButton("读取本页日志")
@@ -5534,12 +5076,12 @@ print('已生成 验收摘要.csv 和 说明.md')
         play.clicked.connect(self.play_notes)
         stop = QPushButton("停止回放")
         stop.clicked.connect(self.stop_notes)
-        for w in (refresh, resume, persist, log_btn, notes_btn, play, stop):
+        for w in (refresh, persist, log_btn, notes_btn, play, stop):
             row.addWidget(w)
         row.addStretch(1)
         root.addLayout(row)
         self.run_table = QTableWidget(0, 4)
-        self.run_table.setHorizontalHeaderLabels(["运行目录", "ev", "可恢复", "摘要"])
+        self.run_table.setHorizontalHeaderLabels(["运行目录", "ev", "续练口径", "摘要"])
         self.run_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.run_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.run_table.setSelectionMode(QTableWidget.SingleSelection)
@@ -5587,11 +5129,11 @@ print('已生成 验收摘要.csv 和 说明.md')
             for r, item in enumerate(self._run_rows):
                 summary = item.get("摘要", {}) if isinstance(item, dict) else {}
                 ev = summary.get("ev", summary.get("事件数", "?"))
-                values = [item.get("目录", ""), ev, "是" if item.get("可恢复") else "否 · 仅日志",
+                values = [item.get("目录", ""), ev, "唯一账自动重放 · 本目录只读",
                           _summary_text(summary)]
                 for c, value in enumerate(values):
                     cell = QTableWidgetItem(str(value))
-                    if c == 2 and not item.get("可恢复"):
+                    if c == 2:
                         cell.setForeground(QColor(MUTED))
                     self.run_table.setItem(r, c, cell)
 
@@ -5609,40 +5151,6 @@ print('已生成 验收摘要.csv 和 说明.md')
             self._log_run = item.get("目录")
             self._log_page = 0
             self.log_info.setText(f"已选 {self._log_run}；点“读取本页日志”")
-
-    def resume_selected_run(self):
-        item = self._selected_run()
-        if not item:
-            self.show_error("恢复", "先选择一个运行")
-            return
-        if not item.get("可恢复"):
-            self.show_error("无法恢复", "该运行没有断点.json，只能查看日志和音符。")
-            return
-        name = item["目录"]
-        self._log_run = name
-        answer = QMessageBox.question(self, "恢复运行",
-                                      f"恢复 {name} 的细胞状态？\n\n这会替换后端当前内存会话；已落盘档案不受影响。")
-        if answer != QMessageBox.Yes:
-            return
-
-        def work(_p):
-            return self.bus.resume(name)
-
-        def ok(data):
-            summary = data.get("摘要", data)
-            self._status_generation += 1  # 使恢复前发出的旧状态轮询失效
-            self._update_brief(summary)
-            self._set_bus_state("总线已连 · 会话中", OK)
-            self.target_spin.setValue(max(self.target_spin.value(), int(summary.get("ev", 0)) + 10))
-            self.train_status.setText(f"已恢复 {name} · ev={summary.get('ev')}")
-            self.switch_page(1)
-            self.refresh_cells()
-
-        def err(msg):
-            self.train_status.setText("恢复失败：" + msg)
-            self.show_error("恢复失败", msg)
-
-        self.run_job(work, ok, err)
 
     def load_log_page(self):
         item = self._selected_run()
@@ -8160,7 +7668,7 @@ print('已生成 验收摘要.csv 和 说明.md')
         root.setContentsMargins(22, 18, 22, 18)
         root.setSpacing(12)
         title_layout = _title(
-            "模型训练", "外部底座 LoRA 梯度微调（PyTorch / Transformers / PEFT）。与“细胞生态仿真”的本模型训练是两条独立路径，互不写回。")
+            "模型训练", "外部底座 LoRA 梯度微调（PyTorch / Transformers / PEFT）。这不是纯局部 EVA 主链，不会写回唯一记忆账，也不冒称同一个 EVA 成长。")
         root.addLayout(title_layout)
         eva_entry = QHBoxLayout()
         eva_entry_text = QLabel(

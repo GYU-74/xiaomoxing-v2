@@ -1,6 +1,0 @@
-# Qt 原生前台；经典 Tk 客户端与总线核心仍只用 Python 标准库。
-# 固定到已验证包含 QtWebEngine 的稳定系列；不要只装 Essentials。
-# Python 3.14 请先确认当前平台/PyPI 是否提供带 WebEngine 的轮子；
-# 必要时使用 Python 3.12/3.13。群聊、训练、测量等基础页面在缺
-# WebEngine 时仍可启动，但“浏览器”页会明确显示缺少组件。
-PySide6>=6.9,<6.10

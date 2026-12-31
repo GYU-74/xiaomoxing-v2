@@ -1,11 +1,8 @@
 # -*- coding: utf-8 -*-
-"""引擎门面：把小模型的细胞生态与一式断言收成同一套 拍/状态/落盘 接口。
+"""一式断言宿主门面：仅供当前唯一记忆账承载局部事件主链。
 
-设计约束：
-- 入口统一、账要一份：细胞与一式各自跑自己的律条，但“多重要”只由一式断言账 W 作权威
-  （判据 CF：训练与提问都经 `记忆账.入流` 写同一份 W，见 记忆账.py）。
-- 细胞生态没有 S/睡窗，状态里如实写"未定义"，不补一个假值。
-- 一式断言按需推进（拍 n），不强制跑满 120 拍。
+- 只提供一式断言会话；事件正本、快照与尾段重放统一由 `记忆账` 管理。
+- 一式断言按需推进，不另立事件正本或权账。
 """
 from __future__ import annotations
 
@@ -80,24 +77,6 @@ class 一式会话:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(self.状态(), f, ensure_ascii=False, indent=2)
         return path
-
-
-class 细胞会话:
-    """细胞生态适配器：包装既有 Sim，不改变其算法；睡窗如实标未定义。"""
-
-    种类 = "细胞生态"
-
-    def __init__(self, sim):
-        self.sim = sim
-
-    def 状态(self):
-        alive = [c for c in self.sim.cells if getattr(c, "alive", False)]
-        权 = [float(getattr(c, "w", 0.0)) for c in alive]
-        中位 = sorted(权)[len(权) // 2] if 权 else None
-        return {"种类": self.种类, "拍": self.sim.ev, "活胞": len(alive),
-                "总胞": len(self.sim.cells), "库": len(self.sim.mem_react),
-                "权中位": 中位, "睡": None,
-                "状态行": f"细胞生态 · 拍{self.sim.ev} · 睡窗未定义"}
 
 
 def 状态行(会话) -> str:

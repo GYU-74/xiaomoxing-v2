@@ -28,14 +28,12 @@ args = [
 hidden = ["http.server","http","http.client","html","html.parser",
           "socketserver","email","email.message","email.parser","email.utils",
           "urllib.request","urllib.error","urllib.parse",
-          "statistics","gzip","glob","random","hashlib","lzma"]
+          "statistics","gzip","glob","random","hashlib","lzma",
+          "记忆账","引擎门面","token计量","场域编程","expbook","慢压缩"]
 for m in hidden:
     args += ["--hidden-import", m]
 
 add_data = [
-    ("01_细胞源式主件.txt", "."),
-    ("02_环境源式主件.txt", "."),
-    ("03_事件泵源式.txt",   "."),
     ("04_榜样输入清单.json", "."),
     ("05_宿主解释器.py",    "."),
     ("yinfu.py",           "."),
@@ -43,6 +41,14 @@ add_data = [
     ("分子账.py",           "."),
     ("权限.md",             "."),
     ("接口总线服务.py",     "."),
+    ("记忆账.py",           "."),
+    ("引擎门面.py",         "."),
+    ("token计量.py",        "."),
+    ("场域编程.py",         "."),
+    ("expbook.py",          "."),
+    ("慢压缩.py",           "."),
+    ("一式引擎/05_宿主解释器_v5.2.py", "一式引擎"),
+    ("一式引擎/01_一式源式主件_v5.txt", "一式引擎"),
     ("榜样原件",            "榜样原件"),
 ]
 for src, dst in add_data:
