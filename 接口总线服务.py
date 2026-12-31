@@ -2108,6 +2108,22 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式=
                 放行, 闸因 = _执行闸(判词们)
                 搜索需求.update({"判词": [{"庭": t, "判": p, "因": c} for t, p, c in 判词们],
                                 "放行": bool(放行), "闸": 闸因})
+                # 判词放行就真的去抓：有配好的来源才抓，没配就照实报「未配来源」，不假装查过。
+                if 放行:
+                    try:
+                        import connected_sources as _cs
+                        配 = [p for p in (_cs.load_profiles() or []) if p.get("enabled", True)]
+                    except Exception:
+                        配 = []
+                    if 配:
+                        try:
+                            果 = 抓取一轮(配, 账)
+                            搜索需求["抓取"] = {"来源数": 果.get("来源数"), "材料": 果.get("材料"),
+                                              "新入流": 果.get("新入流")}
+                        except Exception as e:
+                            搜索需求["抓取"] = {"错误": "%s: %s" % (type(e).__name__, e)}
+                    else:
+                        搜索需求["抓取"] = {"状态": "未配来源"}
                 动作.append({"说": "这句没人点亮过，交七庭裁「去查」还是「补证」", "做": "陌生→分案"})
             except Exception as e:
                 搜索需求 = {"状态": "UNKNOWN", "原因": "%s: %s" % (type(e).__name__, e)}

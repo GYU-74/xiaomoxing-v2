@@ -369,7 +369,11 @@ def _事件关系字段(d, 链=None):
         出["思考过程"] = [v for x in 出["思考过程段"] for v in x["数串"]]
     if bool(d.get("根")):
         出["根"] = True
-    证据 = [str(x) for x in (d.get("证据") or []) if str(x).strip()]
+    原证 = d.get("证据") or []
+    if not isinstance(原证, (list, tuple)):
+        原证 = [原证]
+    证据 = [copy.deepcopy(x) for x in 原证
+            if x is not None and x != "" and str(x).strip()]
     if 证据:
         出["证据"] = 证据
     return 出
@@ -783,7 +787,8 @@ class 记忆账:
                   "前权": 前权, "增量": 增量, "后权": 前权 + 增量,
                   "来源事件": str(来源事件 or ""), "关系": str(关系 or "关联反馈"),
                   "链": str(链 or getattr(目标, "链", "") or ""),
-                  "证据": [str(x) for x in (证据 or []) if str(x).strip()],
+                  "证据": [copy.deepcopy(x) for x in (证据 or [])
+                          if x is not None and x != "" and str(x).strip()],
                   "拍": int(self.宿主.机.拍), "时": int(time.time()),
                   "账层": "W_mem", "核心正训": False}
             if 实验ID:
@@ -2179,6 +2184,13 @@ class 记忆账:
                 出.append({"文": 文, "源": str(getattr(a, "源", "") or ""),
                           "权": float(getattr(a, "权", 0) or 0),
                           "维": dict(_规维(getattr(a, "维", None))),
+                          # 出处必须随题回去：谁说的、第几页、原件在哪、谁问的。
+                          "证据": copy.deepcopy(getattr(a, "证据", None) or []),
+                          "原件": copy.deepcopy(getattr(a, "原件", None) or None),
+                          "关系": str(getattr(a, "关系", "") or ""),
+                          "父文": str(getattr(a, "父文", "") or ""),
+                          "检索词": str(getattr(a, "检索词", "") or ""),
+                          "链": str(getattr(a, "链", "") or ""),
                           "拍": int(getattr(a, "生", 0) or 0)})
         出.sort(key=lambda x: -x["权"])
         return 出
@@ -2372,6 +2384,10 @@ class 记忆账:
         甲文 = str(甲文 or "").strip()
         乙文 = str(乙文 or "").strip()
         with self._锁:
+            # 式不是句：不等式串流是算式，不参与混文（混出来只是一堆符号拼接）。
+            for 端 in (甲文, 乙文):
+                if re.search(r"[＞<＝]|=\s*[0-9(（]", 端):
+                    return {"状态": "UNKNOWN", "原因": "是式子不是句子，不参与混生"}
             A = [a for a in self.取断言(甲文) if str(getattr(a, "态", "活") or "活") == "活"]
             B = [a for a in self.取断言(乙文) if str(getattr(a, "态", "活") or "活") == "活"]
             if not A or not B or 甲文 == 乙文:
