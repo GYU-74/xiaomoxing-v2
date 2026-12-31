@@ -479,12 +479,8 @@ class 记忆账:
         # 判据 DU3：职衔账（第三本账，与权分家）。只由「授衔事件」改，普通 ΔW 动不了它。
         self.职衔表 = {}
         self.职衔锁 = threading.RLock()
-        # 事件签名去重：反复说同一句话只是“调用”，不算新事件，不该涨权。
-        # 签名 = 文|题|极|源（带源：榜样说的与真人说的算两个事件）。
-        self.已见事件 = set()
+        # 只有显式压缩 ID 用于防止同一持久化事件被后台重放；文本相同不妨碍新事件入账。
         self.压缩事件 = {}      # 压缩ID → 已入唯一账原行；只由日志／快照重建，不是第二份账
-        self.已见维 = {}        # 签 → 已展开的维合计（判据 DR：追加要求就往上加，不覆盖）
-        self.调用数 = {}
         self.入流总数 = 0
         self.已写行数 = 0
         self.重放行数 = 0
@@ -612,7 +608,7 @@ class 记忆账:
         if not os.path.isfile(self.日志):
             return
         with open(self.日志, encoding="utf-8") as f:
-            for 行 in f:
+            for 日志序, 行 in enumerate(f, 1):
                 行 = 行.strip()
                 if not 行:
                     continue
@@ -624,7 +620,7 @@ class 记忆账:
                     self._负值实验IDs.add(str(d.get("实验ID")))
                 if str(d.get("类") or "") in ("权变", "边权变", "址箱实验出箱", "思考过程"):
                     continue                # 元数据改既有断言／址箱，不新增文本索引或入流次数
-                self._记索引(d, 计总数=False)
+                self._记索引(d, 计总数=False, 日志序=日志序)
 
     def _恢复(self, s):
         """从快照还原 W/缓/机：这是账的快照，不是另一份账（判据 CF1）。"""
@@ -1067,7 +1063,7 @@ class 记忆账:
                 self._登记思考断言(a)
         return {"拍": int(self.宿主.机.拍)}
 
-    def _记索引(self, 行, 计总数=True):
+    def _记索引(self, 行, 计总数=True, 日志序=None):
         文 = str(行.get("文") or "")
         if not 文.strip():
             return
@@ -1077,20 +1073,8 @@ class 记忆账:
             self.压缩事件[压缩ID] = copy.deepcopy(dict(行))
         对 = set(self.宿主.对(文))
         分 = set(self.宿主.分子(文))
-        # 边靠踩：本句每次入流算“踩”过它的所有对；顺带建反向索引（含该分子的所有键）
-        类名 = str(行.get("事件类") or ("正极" if int(行.get("极", 1) or 1) >= 0 else "负极"))
-        签材 = 文 + "|" + str(行.get("题") or "") + "|" + str(int(行.get("极", 1) or 1)) + "|" + str(行.get("源") or "") + "|" + 类名
-        if 压缩ID:
-            签材 += "|压缩ID=" + 压缩ID
-        if 行.get("差分得到") is not None:
-            签材 += "|差分得到=" + str(float(行.get("差分得到")))
-        if isinstance(行.get("E8借路"), dict):
-            签材 += "|E8=" + sha16(json.dumps(行.get("E8借路"), ensure_ascii=False,
-                                             sort_keys=True, default=str))
-        签材 += _数值签名(行)
-        签 = sha16(签材)
-        self.已见事件.add(签)
-        self.已见维[签] = _规维(行.get("维"))
+        # 每个日志事件各有位置；同文同拍的并列事件也不在事件史里合并。
+        日志序 = int(日志序 if 日志序 is not None else self.已写行数)
         踩 = int(行.get("拍") or 0) or int(self.宿主.机.拍) or 1   # 拍未知按当前拍，免被当成“很久没踩”
         原得到 = 行.get("差分得到")
         try:
@@ -1105,7 +1089,8 @@ class 记忆账:
                    "数值式", "数值结果", "数值动作", "思考过程", "思考过程段", "压缩ID")
                   if 行.get(k) is not None}
         事件签 = hashlib.sha256(json.dumps(
-            原事件, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+            {"日志序": 日志序, "原事件": 原事件}, ensure_ascii=False,
+            sort_keys=True, default=str).encode("utf-8")).hexdigest()
         if 事件签 not in self._事件签含:
             记 = {"事件签": 事件签, "拍": 踩, "得到": 得到,
                   "得到来源": str(行.get("差分得到来源") or
@@ -1289,22 +1274,6 @@ class 记忆账:
                     "节点": 节点, "并列式": 并列式, "并列数": len(并列式),
                     "共判1": sum(1 for x in 并列式 if x.get("达1"))}
 
-    def 已问(self, 文, 题=None, 源="真人", 极=1, 事件类=None):
-        """判据 DV：这句是否已经在账里（同一签名出现过）。第二遍起为真，可重放还原。"""
-        类名 = str(事件类 or ("正极" if int(极) >= 0 else "负极"))
-        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源) + "|" + 类名)
-        return 签 in self.已见事件
-
-    def 复问(self, 文, 题=None, 源="真人", 极=1, 事件类=None):
-        """判据 DV：同一句被问过几遍（只读调用数，不改账、不推拍）。
-
-        调用数只在「重复入流」时累加，所以返回值 = 这句此前被重复的次数；
-        0 表示第一次问，1 表示第二遍。上下文不靠另建缓存，靠账里已有的签名。
-        """
-        类名 = str(事件类 or ("正极" if int(极) >= 0 else "负极"))
-        签 = sha16(str(文) + "|" + str(题 or 自动题(文)) + "|" + str(int(极)) + "|" + str(源) + "|" + 类名)
-        return int(self.调用数.get(签, 0))
-
     # ---------- 唯一写入口 ----------
     耗token = staticmethod(耗token)       # 只归真 token；UNKNOWN 会抛出，不回落字符数
     耗量 = staticmethod(耗量)             # 显式计量入口，口径随日志落账
@@ -1342,31 +1311,7 @@ class 记忆账:
         权 = self.现权(文) if 自算权 else float(权)
         题k = str(题 or 自动题(文))
         类名 = str(事件类 or ("正极" if int(极) >= 0 else "负极"))
-        签材 = 文 + "|" + 题k + "|" + str(int(极)) + "|" + str(源) + "|" + 类名
-        if 压缩ID:
-            签材 += "|压缩ID=" + 压缩ID
-        if 差分得到 is not None:
-            签材 += "|差分得到=" + str(float(差分得到))
-        if isinstance(E8借路, dict):
-            签材 += "|E8=" + sha16(json.dumps(E8借路, ensure_ascii=False,
-                                             sort_keys=True, default=str))
-        签材 += _数值签名({"数值式": 数值式, "数值结果": 数值结果, "数值动作": 数值动作})
-        签 = sha16(签材)
-        新维 = _规维(维)
-        with self._锁:
-            if 签 in self.已见事件:
-                旧维 = self.已见维.get(签) or {}
-                # 判据 DR：同一句话带**新维**再进来＝追加要求，是新事件，不是重复调用。
-                # 只有维没变才是调用——第一次提出不会被固权，后来的要求都能加上去。
-                if all(abs(float(新维.get(k, 0.0)) - float(旧维.get(k, 0.0))) <= 0.0
-                       for k in set(新维) | set(旧维)):
-                    self.调用数[签] = self.调用数.get(签, 0) + 1
-                    return {"文": 文, "题": 题k, "极": int(极), "源": str(源),
-                            "权": float(权), "维": 维, "事件类": 类名, "时": int(time.time()),
-                            "拍": int(self.宿主.机.拍), "调用": True,
-                            "调用次数": self.调用数[签]}
-            self.已见事件.add(签)
-            self.已见维[签] = dict(新维)   # 记“上一次展开”，下次拿它比增量（不累加，免自我加码）
+        # 每次调用都是一次新事件；相同文本、题、源、极性或维均不合并、不计数。
         行 = {"文": 文, "题": 题k, "极": int(极),
               "源": str(源), "权": float(权), "维": 维, "事件类": 类名, "时": int(time.time())}
         if 差分得到 is not None:
@@ -1393,7 +1338,7 @@ class 记忆账:
                     f.write(json.dumps(行, ensure_ascii=False) + "\n")
                     f.flush()   # 只 flush 到 OS：训练每拍一条，逐条 fsync 会把训练拖慢
                 self.已写行数 += 1
-            self._记索引(行)
+            self._记索引(行, 日志序=self.已写行数)
             父权变 = self._外部关系权变(行, 记=记)
             if 父权变:
                 行["父事件权变"] = 父权变
@@ -1476,44 +1421,26 @@ class 记忆账:
                                     "依据": "账内已有或本批定义同文事件"}
             行们.append(行)
         with self._锁:
-            新行们 = []
-            for 行 in 行们:
-                签材 = (行["文"] + "|" + 行["题"] + "|" + str(int(行["极"])) + "|" +
-                        str(行["源"]) + "|" + str(行["事件类"]))
-                if 行.get("差分得到") is not None:
-                    签材 += "|差分得到=" + str(float(行["差分得到"]))
-                if isinstance(行.get("E8借路"), dict):
-                    签材 += "|E8=" + sha16(json.dumps(行.get("E8借路"), ensure_ascii=False,
-                                                     sort_keys=True, default=str))
-                签 = sha16(签材)
-                if 签 in self.已见事件:      # 同一事件重复 = 调用：只记次数，不推拍、不加权
-                    self.调用数[签] = self.调用数.get(签, 0) + 1
-                    行["调用"] = True
-                    行["拍"] = int(self.宿主.机.拍)
-                    continue
-                self.已见事件.add(签)
+            新行们 = 行们
+            for 行 in 新行们:
                 行["调用"] = False
                 行["并列入流"] = True
-                新行们.append(行)
-            if 新行们:
-                r = self._一拍多(新行们)
-                for 行 in 新行们:
-                    行["拍"] = r["拍"]
-                    self._记索引(行)
-                    self.已写行数 += 1
-                    with open(self.日志, "a", encoding="utf-8") as f:
-                        f.write(json.dumps(行, ensure_ascii=False) + "\n")
-                权变们 = []
-                for 行 in 新行们:
-                    变 = self._外部关系权变(行)
-                    if 变:
-                        行["父事件权变"] = 变
-                        权变们.extend(变)
-                if self._该快照():
-                    self._写快照()
-            else:
-                r = {"拍": int(self.宿主.机.拍)}
-                权变们 = []
+            r = self._一拍多(新行们)
+            for 行 in 新行们:
+                行["拍"] = r["拍"]
+                with open(self.日志, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(行, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.已写行数 += 1
+                self._记索引(行, 日志序=self.已写行数)
+            权变们 = []
+            for 行 in 新行们:
+                变 = self._外部关系权变(行)
+                if 变:
+                    行["父事件权变"] = 变
+                    权变们.extend(变)
+            if self._该快照():
+                self._写快照()
         return {"拍": r["拍"], "条数": len(新行们), "式子": [x["文"] for x in 新行们],
                 "行": 行们, "父事件权变": 权变们}
 

@@ -4683,8 +4683,8 @@ print('已生成 验收摘要.csv 和 说明.md')
                     "content": tool_text, "ts": time.time()}, "chat")
             tool_in = data.get("工具入流") if isinstance(data, dict) else None
             if tool_in:
-                rows = ["%s：新入流 %s 句，重复调用 %s 句" % (
-                    x.get("文件", "网页"), x.get("新入流", 0), x.get("调用", 0))
+                rows = ["%s：新入流 %s 句" % (
+                    x.get("文件", "网页"), x.get("新入流", 0))
                     for x in tool_in if isinstance(x, dict)]
                 evidence.append(("记忆入账", "\n".join(rows)))
             权们 = data.get("权值") if isinstance(data, dict) else None
@@ -4800,7 +4800,7 @@ print('已生成 验收摘要.csv 和 说明.md')
         root.addWidget(self.train_status)
         self.train_raw = QPlainTextEdit()
         self.train_raw.setReadOnly(True)
-        self.train_raw.setPlaceholderText("这里显示工作区凭证、真实入流、重复调用、账行增量和导出结果")
+        self.train_raw.setPlaceholderText("这里显示工作区凭证、真实入流、账行增量和导出结果")
         root.addWidget(self.train_raw, 1)
         self.workspace_btn.clicked.connect(self.stage_workspace)
         self.one_click_btn.clicked.connect(self.one_click_train)
@@ -4929,7 +4929,7 @@ print('已生成 验收摘要.csv 和 说明.md')
             self.train_raw.setPlainText(_json_text(data))
             persist = data.get("落盘") if isinstance(data.get("落盘"), dict) else {}
             self.train_status.setText(
-                f"完成：新事件 {data.get('新事件', 0)} · 重复调用 {data.get('重复调用', 0)} · "
+                f"完成：新事件 {data.get('新事件', 0)} · "
                 f"账行增量 {data.get('账行增量', 0)} · 导出 {persist.get('目录', '未导出')}")
             self._set_training_controls(False)
             self.refresh_runs()

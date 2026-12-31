@@ -207,7 +207,7 @@ def run_http_group():
                 "句们": async_events, "源": "HTTP慢压缩专项", "落盘": False,
                 "等待压入": False, "差分得到": 2})
             record("异步训练返回202和队列凭证不伪造新事件", code == 202 and
-                   accepted.get("新事件") is None and accepted.get("重复调用") is None and
+                   accepted.get("新事件") is None and "重复调用" not in accepted and
                    accepted.get("压入状态") == "待压入" and
                    len(accepted.get("工作区事件") or []) == 2 and
                    all(str(x).startswith("WS-") for x in accepted.get("工作区事件") or []),
@@ -224,6 +224,35 @@ def run_http_group():
             record("工作区暂存原件未混入长期日志", not ({staged_texts[0], staged_texts[1]} &
                    {x.get("文") for x in log_rows(data)}) and workspace["状态"]["仅工作区"] >= 3,
                    {"仅工作区": workspace["状态"]["仅工作区"], "长期账行": len(log_rows(data))})
+
+            same_text = "同文也必须每次新增。"
+            before_same = len(log_rows(data))
+            same_replies = []
+            for _ in range(2):
+                code, same = request(port, "/入流", {
+                    "文本": same_text, "源": "HTTP同文专项", "差分得到": 1,
+                    "等待压入": True})
+                same_replies.append((code, same))
+            same_rows = [x for x in log_rows(data) if x.get("文") == same_text]
+            record("同文两次调用各添一条长期事件且不计调用数",
+                   all(code == 200 and not body.get("调用") and "重复调用" not in body
+                       for code, body in same_replies)
+                   and len(log_rows(data)) == before_same + 2 and len(same_rows) == 2
+                   and len({x.get("拍") for x in same_rows}) == 2,
+                   {"回执": [{"拍": body.get("拍"), "调用": body.get("调用")}
+                            for _, body in same_replies],
+                    "事件": [{"拍": x.get("拍"), "得到": x.get("差分得到")} for x in same_rows]})
+            from 记忆账 import 记忆账
+            replayed = 记忆账(str(data))
+            same_read = replayed.事件差分读数(same_text, 源="HTTP同文专项")
+            record("同文第二回的差与重复扣落在第二行事件史",
+                   len(same_read.get("明细") or []) == 2
+                   and same_read["明细"][0].get("暂时得数") == 1.0
+                   and same_read["明细"][1].get("期待") == 1.0
+                   and same_read["明细"][1].get("差") == 0.0
+                   and same_read["明细"][1].get("扣") == -1.0
+                   and same_read["明细"][1].get("暂时得数") == -1.0,
+                   {"状态": same_read.get("状态"), "明细": same_read.get("明细")})
 
             code, positive = request(port, "/入流", {
                 "文本": "正反馈原件。", "源": "HTTP慢压缩专项", "差分得到": 2,
