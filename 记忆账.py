@@ -503,6 +503,8 @@ class 记忆账:
         self._账版 = 0
         self.读缓存命中 = 0
         self.快照 = os.path.join(self.根, "记忆账快照.json")
+        # 睡时把址箱（索引视图）落盘：起机读它，不再重扫全日志。只存视图，日志仍是正本。
+        self.址箱件 = os.path.join(self.根, "址箱缓存.json.gz")
         self._重放()
 
     # ---------- 起机重放 ----------
@@ -533,10 +535,82 @@ class 记忆账:
         if 起 == 0:
             self.入流总数 = 0
         self._重放到尾(起)
-        self._建索引()                        # 联想是视图：全量索引，不截断，不影响账
+        # 睡醒：址箱命中就不再扫全日志建索引，只补尾段（判据 ET）。
+        醒了 = self._唤醒(总行)
+        if 醒了:
+            self._补索引尾(醒了)
+        else:
+            self._建索引()                    # 没睡过：才全量建一次视图
         self._补文断()
-        self._重建思考索引()                  # 只在起机重建；运行中增量挂接，查询不全扫
+        if not (醒了 and getattr(self, "_醒有思考", False)):
+            self._重建思考索引()              # 睡醒已带思考倒排就不重建；运行中增量挂接
         self.已写行数 = 总行
+        self.睡眠()                           # 起机整理一次，下次起机直接读
+
+    def 睡眠(self):
+        """睡：把索引视图（址箱）落盘，起机不重扫全日志。
+
+        只存视图，不是第二份账：日志仍是正本，视图丢了重扫即可，权与历史不受影响。
+        先写临时件再换名，半写不留残稿。
+        """
+        import gzip
+        try:
+            self._写快照()                    # 睡时把运行状态一起落：起机只补尾段，不逐行重放
+            件 = {"版": 1, "行数": int(self.已写行数),
+                  "索引": self.索引, "链含": self.链含,
+                  "边踩史": self.边踩史, "事件史": self.事件史}
+            try:                          # 思考倒排能序列化才存；不能就起机重建，别带病
+                件["思考倒排"] = self._思考倒排
+                json.dumps(件["思考倒排"])
+            except Exception:
+                件.pop("思考倒排", None)
+            tmp = self.址箱件 + ".tmp"
+            with gzip.open(tmp, "wt", encoding="utf-8") as f:
+                json.dump(件, f, ensure_ascii=False)
+            os.replace(tmp, self.址箱件)
+        except Exception:
+            pass                              # 睡不成不影响干活；下次起机重扫即可
+
+    def _唤醒(self, 总行=0):
+        """读睡时留下的址箱；行数不超账就认，返回已整理到第几行，否则 0。"""
+        import gzip
+        if not os.path.isfile(self.址箱件):
+            return 0
+        try:
+            with gzip.open(self.址箱件, "rt", encoding="utf-8") as f:
+                件 = json.load(f)
+            if int(件.get("版", 0)) != 1:
+                return 0
+            到 = int(件.get("行数", 0))
+            if 到 < 0 or 到 > int(总行 or 0):
+                return 0
+            self.索引 = 件.get("索引") or {}
+            self.链含 = 件.get("链含") or {}
+            self.边踩史 = 件.get("边踩史") or {}
+            self.事件史 = 件.get("事件史") or []
+            self._签集 = {}
+            for _k, _史 in (self.边踩史 or {}).items():
+                self._签集[_k] = {str(x.get("事件签")) for x in _史 if isinstance(x, dict)}
+            if 件.get("思考倒排"):
+                self._思考倒排 = 件["思考倒排"]
+                self._醒有思考 = True
+            return 到
+        except Exception:
+            return 0
+
+    def _补索引尾(self, 起=0):
+        """唤醒后只补尾段：从第 起 行往后逐条挂索引，不重扫前面。"""
+        if not os.path.isfile(self.日志):
+            return
+        with open(self.日志, encoding="utf-8") as f:
+            for i, 行 in enumerate(f):
+                if i < 起 or not 行.strip():
+                    continue
+                try:
+                    d = json.loads(行)
+                except Exception:
+                    continue
+                self._记索引(d, 计总数=False, 日志序=i)
 
     def _重放到尾(self, 起=0):
         """重放尾段；同一拍号的连续工作行必须按并列式同拍恢复。
@@ -614,6 +688,7 @@ class 记忆账:
         self.索引 = {}
         self.链含 = {}
         self.边踩史 = {}
+        self._签集 = {}          # 边踩史每键的事件签集合：判重 O(1)，不再逐条扫史
         self.事件史 = []
         self.事件史含 = {}
         self._事件签含 = set()
@@ -1125,7 +1200,9 @@ class 记忆账:
             self.踩拍[k] = 踩
             史 = self.边踩史.setdefault(k, [])
             # 同一条日志被重复索引时幂等；同拍的不同原事件仍并列保留，读数时再相加。
-            if not any(x.get("事件签") == 事件签 for x in 史):
+            签集 = self._签集.setdefault(k, set())
+            if 事件签 not in 签集:
+                签集.add(事件签)
                 史.append({"事件签": 事件签, "拍": 踩, "得到": 得到,
                            "得到来源": str(行.get("差分得到来源") or
                                           ("事件显式差分得到" if 得到 is not None else "未显式给")),
