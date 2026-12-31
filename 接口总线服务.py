@@ -2428,7 +2428,12 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式=
                     新似 = _似(答维)
                 elif 记答:
                     新似 = _似(记答[0].get("维"))     # 同一答案：ΔE=0，不奖励也不扣
-                有证 = bool(工具文) or bool(网页命中) or bool(临时材料)
+                # 判据 EA8：多巴胺的输入端就是总司令——他不否定，外部输入就还在（Q 可算），
+                # 于是同一条候选的权不会被扣下去；他否了，Q=0（外部输入撤了）。不另立事件、不加词表。
+                外部未否 = bool((_前轮 or {}).get("答")) and not _否了
+                有证 = (bool(工具文) or bool(网页命中) or bool(临时材料)
+                        or (外部未否 and 旧似 is not None and 新似 is not None
+                            and float(新似) > float(旧似)))
                 # 判据 DN3：同拍事件都进候选——混文（源=合自）已按同拍入流，
                 # 多巴胺评它时不能因为"自己生的"就漏掉；r 仍只由 Q×ΔE 定，不另编系数。
                 多巴胺候选 = [str(h.get("句") or "") for h in 命中]
