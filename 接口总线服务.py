@@ -1070,7 +1070,7 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式=
                 旧 = 账.读W(text.strip())
                 旧维表 = 旧.get("维表") or {}
                 题轮 = 账.自动题(text.strip())           # 同文同题（DE2：答要跟它同题）
-                联想 = 账.联想(text.strip(), top=2)
+                联想 = 账.联想(text.strip())      # 不设默认条数：相关就给全，排序按重叠差
                 待写.append({"文": text.strip(), "源": "真人", "题": 题轮,
                              "维": (分解维 or 旧.get("维表") or None)})
             except Exception as e:

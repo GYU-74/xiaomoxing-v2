@@ -201,6 +201,17 @@ class 记忆账:
     def _重放到尾(self, 起=0):
         if not os.path.isfile(self.日志):
             return
+        批 = []
+
+        def 冲():
+            if not 批:
+                return
+            if len(批) == 1:
+                self._一拍(批[0])
+            else:
+                self._一拍多(批)     # 同一拍的多条＝并列式，按整批让位，与实时同形
+            批.clear()
+
         with open(self.日志, encoding="utf-8") as f:
             for i, 行 in enumerate(f):
                 if i < 起:
@@ -210,11 +221,15 @@ class 记忆账:
                     continue
                 try:
                     d = json.loads(行)
-                    self._一拍(d)
                 except Exception:
                     continue
+                拍 = int(d.get("拍") or 0)
+                if 批 and not (拍 > 0 and 拍 == int(批[-1].get("拍") or 0)):
+                    冲()
+                批.append(d)
                 self.入流总数 += 1
                 self.重放行数 += 1
+        冲()
 
     def _建索引(self):
         """扫日志重建联想视图（只读文本、拍、源；不算权，不进账）。"""
@@ -278,11 +293,35 @@ class 记忆账:
         os.replace(tmp, self.快照)
         self._末快照 = self.已写行数
 
+    def _让位(self, 本次权):
+        """旧权让位：新事件进来时，旧权整体乘 旧总量/(旧总量+本次权)。
+
+        账上位置是有限的：新事按自己的权站住，旧事就得让出同等份额，否则只加不减。
+        真源只豁免“时间衰减”（睡窗按拍衰），不豁免“占位”——新事挤进来，真源一样让。
+        不做全局归一（总量不守恒）：让位只压旧权，不削本次权，也不设阈值或下限。
+        """
+        try:
+            本次权 = float(本次权)
+        except (TypeError, ValueError):
+            return 1.0
+        if 本次权 <= 0:
+            return 1.0
+        W = self.宿主.W
+        总 = sum(abs(float(v.权)) for v in W.values())
+        if 总 <= 0:
+            return 1.0
+        f = 总 / (总 + 本次权)
+        if 0.0 < f < 1.0:
+            for v in W.values():
+                v.权 *= f
+        return f
+
     def _一拍(self, d):
         """推进一拍：入流律把断言放进缓，共积律把 学习率×权 当场加进 W。"""
         文 = str(d.get("文") or "")
         if not 文.strip():
             return None
+        self._让位(d.get("权", 1.0))      # 旧权先让位，再让本次进账占位
         self.一式.外部拍([{
             "文": 文,
             "题": str(d.get("题") or 自动题(文)),
@@ -335,6 +374,7 @@ class 记忆账:
                        "源": str(d.get("源") or "真人"),
                        "权": float(d.get("权", 1.0)),
                        "维": d.get("维") or {}})
+        self._让位(sum(x["权"] for x in 批))   # 同拍并列式：整批只让位一次（批总权）
         self.一式.外部拍(批)
         return {"拍": int(self.宿主.机.拍)}
 
@@ -861,18 +901,18 @@ class 记忆账:
         return 出
 
     # ---------- 关联视图（联想记忆） ----------
-    def 联想(self, 文, top=3):
-        """共享分子对条数 → 共享分子数 → 最强对权 → 拍号 逐维占优，不合成总分。
+    def 联想留痕(self, 文, top=None):
+        """共享分子对条数 → 共享分子数 → 最强对权 → 拍号，逐维占优，不合成总分。
 
-        不设「共几个分子才算联想」的门：那是个硬阈值（旧代码写 2），违反零新常数，
-        而且让「软饭」「买口红」这类一个分子的问题永远带不出任何一条（12-28 指出）。
-        噪声不靠阈值挡，靠逐维排序压后：共对多、共分多的排前面，只共一个分子的垫底。
+        零新常数：不设「共几个分子才算联想」的门（旧代码写 2），也不设默认条数（旧代码 top=3，
+        总线又写死 top=2）。不给 top 就是全部相关候选；top=0 就是真零，不被 max(1,·) 改成一条。
+        这里只排相关性，不承担消歧——「苹果」是水果还是手机，由权去分（见 词枢）。
         """
         文 = str(文 or "")
         问对 = set(self.宿主.对(文))
         问分 = set(self.宿主.分子(文))
         if not 问对 and not 问分:
-            return []
+            return {"文": 文, "候选": [], "候选数": 0, "预算": top, "截断": False}
         出 = []
         with self._锁:
             W = self.宿主.W
@@ -886,8 +926,69 @@ class 记忆账:
                 强 = max((abs(float(W[k].权)) for k in 共 if k in W), default=0.0)
                 出.append((len(共), len(共分), 强, int(d.get("拍", 0)), 他, d.get("源", "")))
         出.sort(key=lambda x: (-x[0], -x[1], -x[2], -x[3]))
-        return [{"文": x[4], "共享对": x[0], "共享分子": x[1], "最强对权": round(x[2], 6),
-                 "拍": x[3], "源": x[5]} for x in 出[:max(1, int(top))]]
+        选 = 出 if top is None else 出[:max(0, int(top))]
+        return {"文": 文,
+                "候选": [{"文": x[4], "共享对": x[0], "共享分子": x[1],
+                          "最强对权": round(x[2], 6), "拍": x[3], "源": x[5]} for x in 选],
+                "候选数": len(出), "预算": top, "截断": top is not None and len(出) > len(选)}
+
+    def 联想(self, 文, top=None):
+        """联想只出证、不消歧；消歧看 词枢 的簇权差。不给 top 不截断。"""
+        return self.联想留痕(文, top=top)["候选"]
+
+    def 词枢(self, 分):
+        """一个分子（词）的权，以及它的语境簇：消歧靠簇权差，不靠排序位次。
+
+        权(m)   = Σ|W[m|*]|，只读已有分子对，不另造账。
+        簇      = 含 m 的活事件按共享分子对连通，一簇＝一种语境（如 苹果·水果 / 苹果·手机）。
+        簇权    = 簇内所有含 m 的对权之和。
+        未解释权 = 总权 − 首簇权：既是「这词还剩多少没说清」，也是这一轮该拨给辨析的算力。
+        没有阈值、没有条数、没有 topN。
+        """
+        分 = str(分 or "")
+        母 = self.含.get(分) or set()
+        if not 母:
+            return {"分": 分, "总权": 0.0, "簇": [], "首簇": None, "未解释权": 0.0}
+        with self._锁:
+            W = self.宿主.W
+            权表 = {k: abs(float(W[k].权)) for k in 母 if k in W}
+            事件 = []
+            for 文, d in self.索引.items():
+                if 分 not in (d.get("分") or ()):
+                    continue
+                事对 = {k for k in (d.get("对") or ()) if 分 in str(k).split("|")}
+                if 事对:
+                    事件.append((文, 事对, d.get("源", "")))
+            # 并查集：两件事共享一个含该分子的对，就是同一语境
+            父 = list(range(len(事件)))
+
+            def 找(i):
+                while 父[i] != i:
+                    父[i] = 父[父[i]]
+                    i = 父[i]
+                return i
+            for i in range(len(事件)):
+                for j in range(i + 1, len(事件)):
+                    if 事件[i][1] & 事件[j][1]:
+                        a, b = 找(i), 找(j)
+                        if a != b:
+                            父[a] = b
+            组 = {}
+            for i, (文, 事对, 源) in enumerate(事件):
+                组.setdefault(找(i), {"文": [], "对": set(), "源": set()})
+                组[找(i)]["文"].append(文)
+                组[找(i)]["对"] |= 事对
+                组[找(i)]["源"].add(源)
+            簇们 = []
+            for g in 组.values():
+                簇权 = sum(权表.get(k, 0.0) for k in g["对"])
+                簇们.append({"文": g["文"], "对": sorted(g["对"]), "源": sorted(g["源"]),
+                            "簇权": round(簇权, 6)})
+            簇们.sort(key=lambda x: (-x["簇权"], -len(x["文"])))
+        总 = sum(权表.values())
+        return {"分": 分, "总权": round(总, 6), "簇": 簇们,
+                "首簇": (簇们[0] if 簇们 else None),
+                "未解释权": round(总 - (簇们[0]["簇权"] if 簇们 else 0.0), 6)}
 
     # ---------- 视图挂载（只读） ----------
     def 注册视图(self, 名, 取数, 说明=""):
