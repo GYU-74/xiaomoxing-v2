@@ -486,6 +486,8 @@ class 记忆账:
         self._可调 = {}
         self._可调数 = 0.0
         self._可调长 = -1       # 上次对齐时 缓 的长度；-1＝待重建
+        # 判据 EA：维末值（借路）——维名 → (值, 拍, 文)，只记最近一次，不进权。
+        self.维末 = {}
         # 只有显式压缩 ID 用于防止同一持久化事件被后台重放；文本相同不妨碍新事件入账。
         self.压缩事件 = {}      # 压缩ID → 已入唯一账原行；只由日志／快照重建，不是第二份账
         self.入流总数 = 0
@@ -613,6 +615,7 @@ class 记忆账:
         self._负值实验IDs = set()
         self.职衔表 = {}    # 判据 DU3：职衔视图随日志重放重建（不是另一份账）
         self.锁文 = set()   # 判据 CZ2：锁视图随日志重放重建，只留锁题的文
+        self.维末 = {}      # 判据 EA：维末值随日志重放重建（借路来源）
         if not os.path.isfile(self.日志):
             return
         with open(self.日志, encoding="utf-8") as f:
@@ -1133,6 +1136,12 @@ class 记忆账:
         题k = str(行.get("题") or "")
         if _是锁(行.get("源"), 题k or 自动题(文)):
             self.锁文.add(文)      # 判据 CZ2：锁文进小表，工具闸不扫全账
+        # 判据 EA：维末值——这一行带了哪些维，就把它们的最新值记下来供下一次借路。
+        for _k, _v in (行.get("维") or {}).items():
+            try:
+                self.维末[str(_k)] = (float(_v), int(行.get("拍") or 0), 文)
+            except (TypeError, ValueError):
+                continue
         if 题k.startswith("职衔:") and "＝" in 文:
             对象 = 题k[3:]
             式子 = 文.split("＝", 1)[1]
@@ -2277,7 +2286,81 @@ class 记忆账:
         序 = "tie" if abs(x - y) <= 0.0 else ("a>b" if x > y else "a<b")
         return {"序": 序, "a": x, "b": y}
 
-    # ---------- 读时生成：混自开在回答这一拍（不是只在睡窗） ----------
+    # ---------- 判据 EA：不等式串流（系数×维，维值从上一回事件借） ----------
+    def 借维(self, 名):
+        """借路：这个维最近一次在账里出现时的值；没借到就是 None（UNKNOWN，不拿 0 充数）。"""
+        return self.维末.get(str(名 or "").strip())
+
+    _项 = re.compile(r"([+\-]?)\s*(\d+(?:\.\d+)?)?\s*\*?\s*[（(]?\s*([^()（）+\-*]+?)\s*[）)]?\s*(?=[+\-]|$)")
+
+    def 解不等式(self, 式):
+        """一条不等式串流：标签＞Σ(系数×维) ＝ Σ(系数×维)。
+
+        字词本身没权：权只在系数与维值上；维值每次从账里最近一次事件借（差分借路），
+        所以同一条式子在不同的两回里会算出不同的数。各段各自算，不合成总分；
+        缺借路即 UNKNOWN，报告缺哪个维。
+        """
+        原 = str(式 or "").strip()
+        if not 原:
+            return {"状态": "UNKNOWN", "原因": "空式", "式": 原}
+        头 = re.split(r"[＞<]", 原, maxsplit=1)
+        标, 主 = "", 原
+        if len(头) == 2 and 头[0].strip() and not re.search(r"\d|\*", 头[0]):
+            标, 主 = 头[0].strip(), 头[1].strip()
+        符 = "＞" if "＞" in 原 or ">" in 原 else ("＜" if "＜" in 原 or "<" in 原 else "=")
+        部们 = [x.strip() for x in re.split(r"[=＝]", 主) if x.strip()]
+        算, 缺 = [], []
+        for 部 in 部们:
+            值, 借 = 0.0, {}
+            for m in self._项.finditer(部):
+                号, 系, 名 = m.group(1) or "", m.group(2), (m.group(3) or "").strip()
+                if not 系 and not 名:
+                    continue
+                if not 名:
+                    值 += (float(系) if 号 != "-" else -float(系))
+                    continue
+                记 = self.借维(名)
+                if 记 is None:
+                    缺.append(名)
+                    continue
+                借[名] = {"值": round(float(记[0]), 6), "拍": 记[1], "文": 记[2]}
+                值 += (-1.0 if 号 == "-" else 1.0) * float(系 or 1.0) * float(记[0])
+            算.append({"段": 部, "值": round(值, 6), "借": 借})
+        if 缺:
+            return {"状态": "UNKNOWN", "原因": "维没借到值：" + "、".join(sorted(set(缺))),
+                    "式": 原, "各段": 算, "标": 标}
+        if len(算) == 1:
+            return {"状态": "READY", "标": 标, "符": "=", "各段": 算,
+                    "差": 算[0]["值"], "式": 原}
+        左, 右 = 算[0]["值"], 算[1]["值"]
+        差 = round(左 - 右, 6)
+        段判 = "=" if abs(差) <= 1e-9 else ("＞" if 差 > 0 else "＜")
+        出 = {"状态": "READY", "标": 标, "符": 符, "各段": 算, "左": 左, "右": 右,
+              "差": 差, "判": 段判, "段成立": 段判 == "=", "式": 原}
+        标记 = self.借维(标) if 标 else None
+        if 符 in ("＞", "＜"):
+            if 标记 is None:
+                出.update({"成立": None, "成立原因": "标签维没借到值：%s" % (标 or "无标签")})
+            else:
+                标值 = round(float(标记[0]), 6)
+                主值 = 算[0]["值"]
+                真判 = "=" if abs(标值 - 主值) <= 1e-9 else ("＞" if 标值 > 主值 else "＜")
+                出.update({"标值": 标值, "判": 真判, "成立": 真判 == 符})
+        return 出
+
+    def 记不等式(self, 式, 源="真人", 动作="实践", 链=None, 父文=""):
+        """把一条不等式算一遍再当事件入账：差就是这一回的显式得到，下一回从它借。"""
+        解 = self.解不等式(式)
+        if 解.get("状态") != "READY":
+            return dict(解, 落账=False)
+        行 = self.入流(str(式), 源=源, 维=({解["标"]: 解["差"]} if 解.get("标") else
+                                        {"式差": 解["差"]}),
+                      题="不等式:" + (解.get("标") or sha16(str(式))[:8]),
+                      差分得到=解["差"], 差分得到来源="不等式串流:" + 动作,
+                      关系="不等式" + 动作, 链=链, 父文=父文)
+        return dict(解, 落账=True, 拍=行.get("拍"), 权=行.get("权"))
+
+
     def 混生(self, 甲文, 乙文, 题=None):
         """判据 DZ：把「混自」这道律从睡窗开到读时——两条在场事件混出一句新文。
 

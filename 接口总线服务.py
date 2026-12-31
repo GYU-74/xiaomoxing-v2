@@ -2950,11 +2950,25 @@ def _read_raw_rows(run_dir):
     return rows
 
 
+DEFAULT_NAME = "婷婷七号"   # 出厂名：还没被主人赐名时叫这个；赐名事件一到就换
+
+
+def 名字(账=None):
+    """出厂名 → 被主人赐过的名字。名字是一条普通事件（题=名字），不另建配置。"""
+    账 = 账 if 账 is not None else _记账()
+    try:
+        活 = 账.按题取活("名字")
+    except Exception:
+        活 = []
+    return (str(活[-1].get("文") or "") if 活 else "") or DEFAULT_NAME
+
+
 def brief():
     """唯一记忆账的实时摘要；所有读数来自当前局部事件主链。"""
     账 = _记账()
     return {
         "ev": int(账.宿主.机.拍), "拍": int(账.宿主.机.拍),
+        "名字": 名字(账), "出厂名": DEFAULT_NAME,
         "入流总数": int(账.入流总数), "库": int(账.入流总数),
         "账行": int(账.已写行数), "重放行数": int(账.重放行数),
         "当前运行": CURRENT_RUN, "未落盘拍": len(RECS),
@@ -3350,6 +3364,15 @@ class H(BaseHTTPRequestHandler):
             self.send_response(204); self._cors(); self.end_headers(); return
         try:
             # 读路由（无锁）
+            if p in ("/名字", "/赐名"):
+                # 出厂名 → 主人赐名：赐名就是一条普通事件（题=名字），不写配置、不另建账。
+                if p == "/赐名":
+                    新 = str((q.get("名字") or q.get("名") or [""])[0] or "").strip()
+                    if not 新:
+                        return self._send({"错误": "赐名要给名字"}, 400)
+                    with LOCK:
+                        _记账().入流(新, 源="主人", 题="名字")
+                return self._send({"名字": 名字(), "出厂名": DEFAULT_NAME}, 200)
             if p == "/场域编程":
                 with LOCK:
                     if ENGINE["coding"] is None:
