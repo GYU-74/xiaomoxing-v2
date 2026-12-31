@@ -479,6 +479,13 @@ class 记忆账:
         # 判据 DU3：职衔账（第三本账，与权分家）。只由「授衔事件」改，普通 ΔW 动不了它。
         self.职衔表 = {}
         self.职衔锁 = threading.RLock()
+        # 判据 CZ2：锁是稀疏索引——只留「源∈锁源／题以锁题前缀开头」的文，
+        # 工具闸按这份小表取，不扫全账活断言（全扫是稠密路子，这里不用）。
+        self.锁文 = set()
+        # 判据 DQ2：可调取文表按增量对齐——权是占比，但算占比不靠每事件全账扫一遍。
+        self._可调 = {}
+        self._可调数 = 0.0
+        self._可调长 = -1       # 上次对齐时 缓 的长度；-1＝待重建
         # 只有显式压缩 ID 用于防止同一持久化事件被后台重放；文本相同不妨碍新事件入账。
         self.压缩事件 = {}      # 压缩ID → 已入唯一账原行；只由日志／快照重建，不是第二份账
         self.入流总数 = 0
@@ -605,6 +612,7 @@ class 记忆账:
         self._事件签含 = set()
         self._负值实验IDs = set()
         self.职衔表 = {}    # 判据 DU3：职衔视图随日志重放重建（不是另一份账）
+        self.锁文 = set()   # 判据 CZ2：锁视图随日志重放重建，只留锁题的文
         if not os.path.isfile(self.日志):
             return
         with open(self.日志, encoding="utf-8") as f:
@@ -718,6 +726,7 @@ class 记忆账:
             _贴事件关系(a, d)
             self._登记思考断言(a)
         覆 = self._定覆盖(d)          # 判据 CZ2：逐维占优即覆盖同题旧判断（无固定权门）
+        self._对齐可调(文, 有覆盖=bool(覆))   # 判据 DQ2：可调文表按增量对齐，不每事件扫全账
         return {"拍": int(self.宿主.机.拍), "覆盖": 覆}
 
     def _应用权变(self, d):
@@ -1063,6 +1072,7 @@ class 记忆账:
             if i < len(批):
                 _贴事件关系(a, 行们[i])
                 self._登记思考断言(a)
+        self._对齐可调([x["文"] for x in 批])   # 判据 DQ2：整批一次对齐，不逐条扫全账
         return {"拍": int(self.宿主.机.拍)}
 
     def _记索引(self, 行, 计总数=True, 日志序=None):
@@ -1121,6 +1131,8 @@ class 记忆账:
             self.链含.setdefault(链, set()).add(文)      # 完整事件链：链→文，不扫全库
         # 判据 DU3：职衔只由「授衔事件」写；普通入流、权涨落一律动不到它。
         题k = str(行.get("题") or "")
+        if _是锁(行.get("源"), 题k or 自动题(文)):
+            self.锁文.add(文)      # 判据 CZ2：锁文进小表，工具闸不扫全账
         if 题k.startswith("职衔:") and "＝" in 文:
             对象 = 题k[3:]
             式子 = 文.split("＝", 1)[1]
@@ -1138,19 +1150,55 @@ class 记忆账:
             self.入流总数 += 1
 
     # ---------- 判据 DQ：权不是钉死的数，是每次调取的占比 ----------
+    def _重算可调(self):
+        """整体重建「可调取文表」：只在缓的构成被引擎改过（睡窗修剪、混合体生成）时做。"""
+        表 = {}
+        for a in self.宿主.缓:
+            if str(getattr(a, "态", "活") or "活") != "活":
+                continue
+            文 = str(getattr(a, "文", "") or "")
+            if 文.strip():
+                表[文] = 耗量(文)
+        self._可调 = 表
+        self._可调数 = sum(表.values())
+        self._可调长 = len(self.宿主.缓)
+
+    def _对齐可调(self, 新手=None, 有覆盖=False):
+        """判据 DQ2：可调文表按增量对齐，不每事件扫全账。
+
+        缓长正好按新增条数增长（最常见的一条事件、一批并列式）就只补新增那几条；
+        被覆盖（态变了但缓长不变）、修剪或混合体生成（缓长对不上）时才整体重建一次。
+        """
+        新手们 = [str(x or "") for x in (新手 if isinstance(新手, (list, tuple)) else [新手])
+                  if str(x or "").strip()]
+        if 有覆盖 or self._可调长 < 0 or len(self.宿主.缓) != self._可调长 + len(新手们):
+            self._重算可调()
+            return
+        变 = False
+        for 文 in 新手们:
+            if 文 not in self._可调:
+                self._可调[文] = 耗量(文)
+                self._可调数 += self._可调[文]
+                变 = True
+        self._可调长 = len(self.宿主.缓)
+        if 变:
+            self._可调数 = sum(self._可调.values())
+
     def 可调token(self, 加文=None):
         """此刻能被同时调取的事件 token 总量（同一文只算一次，被覆盖的不算）。
 
         `加文` 用于入流前先把本条自己算进去：还没进账的事件，也是这一次可调取的一份。
+        账里活文按增量表维护：逐事件 O(1)，只有修剪／混合体／覆盖之后才重建一次。
         """
-        文们 = set()
-        for a in self.宿主.缓:
-            if str(getattr(a, "态", "活") or "活") == "活" and str(getattr(a, "文", "")).strip():
-                文们.add(str(a.文))
-        if 加文 is not None and str(加文).strip():
-            文们.add(str(加文))
-        总 = sum(耗量批量(list(文们)))
-        return 总 if 总 > 0 else 1.0
+        with self._锁:
+            if self._可调长 < 0 or len(self.宿主.缓) != self._可调长:
+                self._重算可调()
+            总 = self._可调数
+            if 加文 is not None:
+                加文 = str(加文).strip()
+                if 加文 and 加文 not in self._可调:
+                    总 += 耗量(加文)
+            return 总 if 总 > 0 else 1.0
 
     def 现权(self, 文):
         """现权按当次计量口径现算；资产 UNKNOWN 时是显式降级代理，不冒称 token 权。"""
@@ -2229,27 +2277,26 @@ class 记忆账:
         序 = "tie" if abs(x - y) <= 0.0 else ("a>b" if x > y else "a<b")
         return {"序": 序, "a": x, "b": y}
 
-    # ---------- 锁断言（判据 CZ：死锁/契约/命名是底层闸） ----------
+    # ---------- 锁断言（判据 CZ2：死锁/契约/命名是底层闸，走锁文小表） ----------
     def 锁断言(self):
         """只读：账里所有活着的锁断言（源∈锁源 或 题以锁题前缀开头）。
 
         工具动手之前先问一句"这件事有没有被我锁住"——
         有就不动，高维权也覆盖不了。
+        读取路径：锁文小表 → 该文的活断言；不遍历缓、不扫全账。
         """
         出 = []
         with self._锁:
-            for a in list(self.宿主.缓):
-                if str(getattr(a, "态", "活") or "活") != "活":
-                    continue
-                源 = str(getattr(a, "源", "") or "")
-                题 = str(getattr(a, "题", "") or "")
-                if not _是锁(源, 题):
-                    continue
-                文 = str(getattr(a, "文", "") or "")
-                if not 文.strip():
-                    continue
-                出.append({"文": 文, "题": 题, "源": 源,
-                          "权": float(getattr(a, "权", 0) or 0)})
+            for 文 in sorted(self.锁文):          # 判据 CZ2：只走锁文小表，不扫全账活断言
+                for a in self.取断言(文):
+                    if str(getattr(a, "态", "活") or "活") != "活":
+                        continue
+                    源 = str(getattr(a, "源", "") or "")
+                    题 = str(getattr(a, "题", "") or "")
+                    if not _是锁(源, 题):
+                        continue
+                    出.append({"文": 文, "题": 题, "源": 源,
+                              "权": float(getattr(a, "权", 0) or 0)})
         出.sort(key=lambda x: -x["权"])
         return 出
 
