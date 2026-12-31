@@ -1537,6 +1537,14 @@ def _未了要改(账, 对象):
     return 改[-1]
 
 
+# 判据 EA7：权就是权限——同拍候选按各自当前权取用。另一个权更高，就用另一个，
+# 不需要谁去"决定换"；权不是排名里的存在序，是本轮算力分给谁。
+def 按权取用(候选):
+    """候选按当前权降序：同权保持原序（稳定），不合成总分、不看词面。"""
+    候 = [x for x in (候选 or []) if isinstance(x, dict)]
+    return sorted(候, key=lambda x: -float(x.get("当前浮点权", 0.0) or 0.0))
+
+
 def _均(d):
     出 = [float(v) for v in (d or {}).values()]
     return (sum(出) / len(出)) if 出 else None
@@ -2178,6 +2186,10 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式=
                              "差分得到": h.get("差分得到"),
                              "差分得到来源": h.get("差分得到来源"),
                              "E8借路": h.get("E8借路")})
+        # 判据 EA7：权就是权限——同拍候选按当前权取用；另一个更高时就用另一个，
+        # 不需要谁去"决定换"，也不靠兴趣这类额外机制。
+        if 命中:
+            命中 = 按权取用(命中)
         # 以问为 query 对命中候选做 attention 聚合，输出仍是向量（不塌标量）。
         差分暂时们 = ([h.get("本轮暂时得数") for h in 命中] if 差分可用 else None)
         if not 差分可用:
