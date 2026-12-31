@@ -378,6 +378,7 @@ done = bus._压缩器().等待(second["慢路"]["工作区事件"], 超时=30)
 rows = [json.loads(x) for x in Path(sys.argv[1], "场域编程", "记忆账.jsonl").read_text(
     encoding="utf-8").splitlines() if x.strip()]
 role_rows = [x for x in rows if x.get("文") == "章鱼老师"]
+court_rows = [x for x in rows if x.get("链") == chain_id and x.get("源") == "法院:情绪"]
 role_id = role_rows[0]["事件实例"] if role_rows else ""
 chain = bus._记账().事件链读数(chain_id)
 # 窗口里的上一轮 r 是快路反馈状态；只注入实验反馈，不改长期账。
@@ -408,7 +409,7 @@ print(json.dumps({
                "组合": second["组合尝试"], "生成账": second["生成账"]},
     "calls": calls, "slow": {"总": len(done), "已压入": sum(x["状态"] == "已压入" for x in done),
                               "失败": [x.get("错误") for x in done if x["状态"] != "已压入"]},
-    "role_rows": role_rows,
+    "role_rows": role_rows, "court_rows": court_rows,
     "role_weight_rows": [x for x in rows if x.get("类") == "权变" and x.get("事件实例") == role_id],
     "chain_relations": [x.get("关系") for x in chain.get("节点", [])],
     "chain_texts": [x.get("文") for x in chain.get("节点", [])],
@@ -464,6 +465,54 @@ print(json.dumps({
            and r["positive"]["驱动"] == "欣喜" and r["positive"]["搜索新增"] == 0
            and r["positive"]["组合状态"] == "保留" and r["positive"]["生成"] is True,
            {"负r下一轮": r["negative"], "正r下一轮": r["positive"]})
+
+    import 接口总线服务 as gate_bus
+    no_negative = gate_bus._多巴胺驱动(None, "总闸", 前轮={"r": -0.25})
+    no_positive = gate_bus._多巴胺驱动(None, "总闸", 前轮={"r": 0.25})
+    record("无情绪庭判词时厌恶和欣喜都压为待判且零动作",
+           no_negative["状态"] == no_positive["状态"] == "待判"
+           and no_negative["意向"] == "厌恶" and no_positive["意向"] == "欣喜"
+           and not any(no_negative["动作"].values()) and not any(no_positive["动作"].values())
+           and no_negative["总闸"]["已放行"] is False and no_positive["总闸"]["已放行"] is False,
+           {"厌恶": no_negative, "欣喜": no_positive})
+    knowledge = gate_bus._多巴胺驱动(None, "总闸", 前轮={"r": -0.25},
+                                     庭判=[{"庭": "知识", "判": "准"}])
+    denied = gate_bus._多巴胺驱动(None, "总闸", 前轮={"r": -0.25},
+                                  庭判=[{"庭": "情绪", "判": "否"}])
+    unknown = gate_bus._多巴胺驱动(None, "总闸", 前轮={"r": -0.25},
+                                   庭判=[{"庭": "情绪", "判": "UNKNOWN"}])
+    record("知识庭不能替代情绪庭且情绪否或UNKNOWN均不放行",
+           knowledge["状态"] == denied["状态"] == unknown["状态"] == "待判"
+           and not any(knowledge["动作"].values()) and not any(denied["动作"].values())
+           and not any(unknown["动作"].values()),
+           {"知识准": knowledge["状态"], "情绪否": denied["状态"], "情绪UNKNOWN": unknown["状态"]})
+    allowed_negative = gate_bus._多巴胺驱动(
+        None, "总闸", 前轮={"r": -0.25}, 庭判=[{"庭": "情绪", "判": "准"}])
+    record("原情绪庭准后厌恶才可搜索组合且不新增法院",
+           allowed_negative["状态"] == "厌恶"
+           and allowed_negative["动作"]["搜索其他答案"] is True
+           and allowed_negative["动作"]["尝试其他组合"] is True
+           and allowed_negative["动作"]["保留当前方向"] is False
+           and allowed_negative["总闸"]["新建法院"] is False
+           and allowed_negative["总闸"]["新增生存庭"] is False,
+           allowed_negative)
+    allowed_positive = gate_bus._多巴胺驱动(
+        None, "总闸", 前轮={"r": 0.25}, 庭判=[{"庭": "情绪", "判": "准"}])
+    record("原情绪庭准后欣喜只保留方向不额外搜索组合",
+           allowed_positive["状态"] == "欣喜"
+           and allowed_positive["动作"]["保留当前方向"] is True
+           and allowed_positive["动作"]["搜索其他答案"] is False
+           and allowed_positive["动作"]["尝试其他组合"] is False,
+           allowed_positive)
+    record("情绪庭动作许可与负反馈搜索组合同链慢压且原七庭不增",
+           len(r["court_rows"]) == 1
+           and r["court_rows"][0].get("关系") == "七庭判词"
+           and "判词[情绪]" in str(r["court_rows"][0].get("文") or "")
+           and "不准候选自动成真或直接写长期权" in str(r["court_rows"][0].get("文") or "")
+           and all(x.get("源") != "法院:生存" for x in r["court_rows"])
+           and two["驱动"]["总闸"]["新建法院"] is False
+           and two["驱动"]["总闸"]["新增生存庭"] is False,
+           {"判词账行": r["court_rows"], "总闸": two["驱动"]["总闸"]})
 
 
 def main():
