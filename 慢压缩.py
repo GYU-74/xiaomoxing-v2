@@ -15,6 +15,9 @@ import uuid
 
 
 class 慢压缩工作区:
+    # 工作区保留五千字（总司令口径）：满了就该睡，睡醒剥权压入，空间让出来。
+    工作区字数 = 5000
+
     def __init__(self, 路径, 压入回调, 间隔秒=1.0):
         self.路径 = os.path.abspath(路径)
         self.压入回调 = 压入回调
@@ -98,6 +101,19 @@ class 慢压缩工作区:
     def 提交(self, 文, 源="真人", 载荷=None):
         """显式真实事件进入慢压缩队列；不按正负或好坏筛掉。"""
         return self._写入(文, 源, dict(载荷 or {}), "待压入事件")
+
+    def 占字(self):
+        """工作区占多少字（只数「仅工作区」的暂存；已压入/待压入的不算，已经剥权交出去了）。"""
+        with self._连接() as c:
+            rows = c.execute("SELECT 文 FROM 工作区 WHERE 状态='仅工作区'").fetchall()
+        return sum(len(str(r["文"] or "")) for r in rows)
+
+    def 箱况(self):
+        """箱体容量：五千字。满了就报「该睡了」——睡醒由慢压缩把暂存剥权压进账，空间让出来。"""
+        占 = self.占字()
+        return {"占字": 占, "上限": self.工作区字数, "余字": max(0, self.工作区字数 - 占),
+                "满": 占 >= self.工作区字数,
+                "状态": "该睡了" if 占 >= self.工作区字数 else "还用得"}
 
     def 状态(self):
         with self._连接() as c:

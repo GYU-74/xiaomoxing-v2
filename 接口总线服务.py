@@ -79,6 +79,37 @@ WEB_ROOT = _find_web_root()  # 同源托管训练页；只发固定 HTML，不�
 # ======== 配置 ========
 # 口岸默认：默认拒入（一卡三态·口岸白名单合并制 V1.1）
 # 放行 = localhost + 配置里显式列的；其余默认缺口
+WORKS_PATH = os.path.join(DATA, "输出", "α暂存.jsonl")   # 醒时用过的维度：α 系数＋地址
+
+
+def 存α(问, α, 地址, 拍=0):
+    """判据 EB2：醒着每用一次维度，就暂存一次 α 系数与维度地址。
+
+    这不是账、不进 W、不赋权：只记「这一问问过哪些维度、各占多少、地址在哪」，
+    睡窗按它决定叠哪儿；睡醒用完即弃，空间不够就该睡。
+    """
+    try:
+        os.makedirs(os.path.dirname(WORKS_PATH), exist_ok=True)
+        行 = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "问": str(问 or "")[:80],
+              "α": [round(float(x), 6) for x in (α or [])],
+              "维度地址": [str(x) for x in (地址 or []) if str(x)][:32], "拍": int(拍 or 0)}
+        with open(WORKS_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(行, ensure_ascii=False) + "\n")
+        return 行
+    except Exception:
+        return {}
+
+
+def 读α(上限=20):
+    try:
+        if not os.path.isfile(WORKS_PATH):
+            return []
+        rows = [json.loads(x) for x in open(WORKS_PATH, encoding="utf-8") if x.strip()]
+        return rows[-max(1, int(上限)):]
+    except Exception:
+        return []
+
+
 def load_config():
     cfg = {"允许跨域": ["http://127.0.0.1", "http://localhost"], "令牌": "", "日限默认": 5,
            "已签卡": [],
@@ -2086,6 +2117,10 @@ def chat_query(text, 临时材料=None, 窗口=None, 允许全扫=False, 模式=
                 问维表, 候维们,
                 当前权们=[h.get("当前浮点权", 0.0) for h in 命中],
                 暂时得数们=差分暂时们)
+        # 判据 EB2：醒着用过的维度当场暂存 α 系数与维度地址（只留用痕，不写账、不定权）。
+        暂存 = 存α(text.strip(), 组合权,
+                  [(h.get("账") or {}).get("链") or h.get("句") or h.get("文", "") for h in 命中],
+                  拍=int((账.宿主.机.拍 if 账 else 0) or 0))
         # 判据 DN 在本轮答定型之后算（要能拿旧答与新答各算一次相似）。
         奖, 奖因 = None, ""
         for h in 网页命中:
