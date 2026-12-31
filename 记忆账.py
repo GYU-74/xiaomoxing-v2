@@ -209,7 +209,7 @@ class 记忆账:
             if len(批) == 1:
                 self._一拍(批[0])
             else:
-                self._一拍多(批)     # 同一拍的多条＝并列式，按整批让位，与实时同形
+                self._一拍多(批)     # 同一拍的多条＝并列式，与实时同形
             批.clear()
 
         with open(self.日志, encoding="utf-8") as f:
@@ -293,35 +293,11 @@ class 记忆账:
         os.replace(tmp, self.快照)
         self._末快照 = self.已写行数
 
-    def _让位(self, 本次权):
-        """旧权让位：新事件进来时，旧权整体乘 旧总量/(旧总量+本次权)。
-
-        账上位置是有限的：新事按自己的权站住，旧事就得让出同等份额，否则只加不减。
-        真源只豁免“时间衰减”（睡窗按拍衰），不豁免“占位”——新事挤进来，真源一样让。
-        不做全局归一（总量不守恒）：让位只压旧权，不削本次权，也不设阈值或下限。
-        """
-        try:
-            本次权 = float(本次权)
-        except (TypeError, ValueError):
-            return 1.0
-        if 本次权 <= 0:
-            return 1.0
-        W = self.宿主.W
-        总 = sum(abs(float(v.权)) for v in W.values())
-        if 总 <= 0:
-            return 1.0
-        f = 总 / (总 + 本次权)
-        if 0.0 < f < 1.0:
-            for v in W.values():
-                v.权 *= f
-        return f
-
     def _一拍(self, d):
         """推进一拍：入流律把断言放进缓，共积律把 学习率×权 当场加进 W。"""
         文 = str(d.get("文") or "")
         if not 文.strip():
             return None
-        self._让位(d.get("权", 1.0))      # 旧权先让位，再让本次进账占位
         self.一式.外部拍([{
             "文": 文,
             "题": str(d.get("题") or 自动题(文)),
@@ -374,7 +350,6 @@ class 记忆账:
                        "源": str(d.get("源") or "真人"),
                        "权": float(d.get("权", 1.0)),
                        "维": d.get("维") or {}})
-        self._让位(sum(x["权"] for x in 批))   # 同拍并列式：整批只让位一次（批总权）
         self.一式.外部拍(批)
         return {"拍": int(self.宿主.机.拍)}
 
