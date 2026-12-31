@@ -1,0 +1,10 @@
+{
+  "执行": true,
+  "成功": false,
+  "工具": "搜索",
+  "检索词": "章鱼 老师 公开资料",
+  "入账句数": 0,
+  "证据数": 0,
+  "说明": "调用失败: 公开搜索暂不可用；搜狗: 网页请求失败：<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1010)>；Bing: 网页请求失败：<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>。可改用已知 URL 的 web_fetch，稍后重试。",
+  "文本前缀": ""
+}

@@ -1,0 +1,307 @@
+{
+  "过": 32,
+  "总": 33,
+  "状态": "FAIL",
+  "错误": "AssertionError: Qt 新训练与局部记忆页真实构造：{'returncode': 1, 'stdout': '', 'stderr': \"qt.multimedia.symbolsresolver: Couldn't load pipewire-0.3 library\\nqt.multimedia.symbolsresolver: Couldn't resolve pipewire-0.3 symbols\\nThis plugin does not support createPlatformVulkanInstance\\nQVulkanInstance: Failed to initialize Vulkan\\nUnable to detect GPU vendor for device: Mesa/X.org llvmpipe (LLVM 15.0.6, 256 bits) 4.5 (Compatibility Profile) Mesa 22.3.6\\nGLX: No XCB Connection.\\n[22573:22573:1231/103807.762582:ERROR:../../../qtwebengine/src/3rdparty/chromium/content/browser/zygote_host/zygote_host_impl_linux.cc:105] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.\\n\"}",
+  "项": [
+    {
+      "项": "HTTP 状态来自唯一账",
+      "过": true,
+      "证据": {
+        "模式": "纯局部激活",
+        "全扫": false,
+        "账行": 0,
+        "唯一日志": "场域编程/记忆账.jsonl"
+      }
+    },
+    {
+      "项": "旧入口明确删除 /新跑",
+      "过": true,
+      "证据": {
+        "HTTP": 404,
+        "返回": {
+          "错误": "未知路由，请读 GET /路由表"
+        }
+      }
+    },
+    {
+      "项": "旧入口明确删除 /读档",
+      "过": true,
+      "证据": {
+        "HTTP": 404,
+        "返回": {
+          "错误": "未知路由，请读 GET /路由表"
+        }
+      }
+    },
+    {
+      "项": "旧入口明确删除 /恢复",
+      "过": true,
+      "证据": {
+        "HTTP": 404,
+        "返回": {
+          "错误": "未知路由，请读 GET /路由表"
+        }
+      }
+    },
+    {
+      "项": "旧入口明确删除 /拍",
+      "过": true,
+      "证据": {
+        "HTTP": 404,
+        "返回": {
+          "错误": "未知路由，请读 /路由表"
+        }
+      }
+    },
+    {
+      "项": "旧入口明确删除 /细胞",
+      "过": true,
+      "证据": {
+        "HTTP": 404,
+        "返回": {
+          "错误": "未知路由，请读 /路由表"
+        }
+      }
+    },
+    {
+      "项": "旧入口明确删除 /借阅",
+      "过": true,
+      "证据": {
+        "HTTP": 404,
+        "返回": {
+          "错误": "未知路由，请读 /路由表"
+        }
+      }
+    },
+    {
+      "项": "旧拍数训练拒绝",
+      "过": true,
+      "证据": {
+        "HTTP": 400,
+        "返回": {
+          "错误": "必须给非空 文本 或 句们；旧拍数不能生成训练事件",
+          "状态": "UNKNOWN"
+        }
+      }
+    },
+    {
+      "项": "HTTP 真实文本批量训练",
+      "过": true,
+      "证据": {
+        "新事件": 2,
+        "账行增量": 2,
+        "ev": 2,
+        "续训": true
+      }
+    },
+    {
+      "项": "新事件导出不是检查点",
+      "过": true,
+      "证据": {
+        "目录": "局部事件_20261231_103800",
+        "恢复方式": "唯一记忆账起机自动重放；本目录不是检查点"
+      }
+    },
+    {
+      "项": "HTTP 局部记忆",
+      "过": true,
+      "证据": {
+        "当前权": 1.0,
+        "路径": "输入分子对／分子→倒排地址→局部点亮集"
+      }
+    },
+    {
+      "项": "空记忆查询不暗退全账",
+      "过": true,
+      "证据": {
+        "错误": "局部记忆查询必须给 文本/text/问；不提供全账倾倒"
+      }
+    },
+    {
+      "项": "HTTP 单条显式得到入流",
+      "过": true,
+      "证据": {
+        "拍": 3,
+        "得到": 1.0
+      }
+    },
+    {
+      "项": "HTTP 对话同链",
+      "过": true,
+      "证据": {
+        "状态": null,
+        "全扫": null
+      }
+    },
+    {
+      "项": "HTTP SSE 同链",
+      "过": true,
+      "证据": {
+        "字节": 314
+      }
+    },
+    {
+      "项": "HTTP 唯一账快照",
+      "过": true,
+      "证据": {
+        "档": "场域编程/记忆账快照.json",
+        "账行": 11,
+        "续跑方式": "重开时自动读取此快照与唯一日志尾段；无旧读档入口"
+      }
+    },
+    {
+      "项": "重复导出不造新历史",
+      "过": true,
+      "证据": {
+        "目录": "局部事件_20261231_103800",
+        "拍": 0
+      }
+    },
+    {
+      "项": "历史目录只读",
+      "过": true,
+      "证据": "局部事件_20261231_103800"
+    },
+    {
+      "项": "导出日志含真实主链Trace",
+      "过": true,
+      "证据": 2
+    },
+    {
+      "项": "通用只读路由 /总览",
+      "过": true,
+      "证据": {
+        "条数": 11,
+        "账行": 11,
+        "字节": 11842,
+        "正本": "场域编程/记忆账.jsonl"
+      }
+    },
+    {
+      "项": "通用只读路由 /限额",
+      "过": true,
+      "证据": {
+        "rss_mb": 45.9,
+        "rss阈_mb": 512,
+        "rss_状态": "绿",
+        "记忆条数": 11,
+        "记忆阈": 10000,
+        "记忆状态": "绿"
+      }
+    },
+    {
+      "项": "发布路由表无旧入口",
+      "过": true,
+      "证据": {
+        "HTTP": 200
+      }
+    },
+    {
+      "项": "停服前基准账态可读",
+      "过": true,
+      "证据": {
+        "ev": 7,
+        "入流总数": 11,
+        "账行": 11
+      }
+    },
+    {
+      "项": "接着练.py 可执行",
+      "过": true,
+      "证据": {
+        "returncode": 0,
+        "stderr": ""
+      }
+    },
+    {
+      "项": "接着练.py 自动重放续练",
+      "过": true,
+      "证据": {
+        "ev": 8,
+        "新事件": 1,
+        "账行增量": 1,
+        "重放行数": 0,
+        "入流总数": 12,
+        "账行": 12,
+        "停服前基准": {
+          "ev": 7,
+          "入流总数": 11,
+          "账行": 11
+        }
+      }
+    },
+    {
+      "项": "跑起来.py 可执行",
+      "过": true,
+      "证据": {
+        "returncode": 0,
+        "stderr": ""
+      }
+    },
+    {
+      "项": "跑起来.py 自动重放续练",
+      "过": true,
+      "证据": {
+        "ev": 9,
+        "新事件": 1,
+        "账行增量": 1,
+        "重放行数": 1,
+        "入流总数": 13,
+        "账行": 13,
+        "停服前基准": {
+          "ev": 7,
+          "入流总数": 11,
+          "账行": 11
+        }
+      }
+    },
+    {
+      "项": "旧 CLI 拍数入口拒绝",
+      "过": true,
+      "证据": {
+        "returncode": 2,
+        "stderr": "usage: 跑起来.py [-h] [--句 句] [--文件 文件] [--源 源] [--落盘] [文本 ...]\n跑起来.py: error: 旧拍数入口已删除；位置参数只接受真实文本，请用完整句子表达事件\n"
+      }
+    },
+    {
+      "项": "五个入口事件只有一份正本",
+      "过": true,
+      "证据": {
+        "日志行": 13,
+        "正本件数": 1
+      }
+    },
+    {
+      "项": "产品源码旧 Sim 执行链零命中",
+      "过": true,
+      "证据": []
+    },
+    {
+      "项": "根多模态工具无旧算法与主入口",
+      "过": true,
+      "证据": {
+        "行数": 334
+      }
+    },
+    {
+      "项": "全产品树编译",
+      "过": true,
+      "证据": {
+        "returncode": 0,
+        "stderr": ""
+      }
+    },
+    {
+      "项": "Qt 新训练与局部记忆页真实构造",
+      "过": false,
+      "证据": {
+        "returncode": 1,
+        "stdout": "",
+        "stderr": "qt.multimedia.symbolsresolver: Couldn't load pipewire-0.3 library\nqt.multimedia.symbolsresolver: Couldn't resolve pipewire-0.3 symbols\nThis plugin does not support createPlatformVulkanInstance\nQVulkanInstance: Failed to initialize Vulkan\nUnable to detect GPU vendor for device: Mesa/X.org llvmpipe (LLVM 15.0.6, 256 bits) 4.5 (Compatibility Profile) Mesa 22.3.6\nGLX: No XCB Connection.\n[22573:22573:1231/103807.762582:ERROR:../../../qtwebengine/src/3rdparty/chromium/content/browser/zygote_host/zygote_host_impl_linux.cc:105] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.\n"
+      }
+    }
+  ],
+  "隔离数据": "/tmp/全入口整改_wp3gbc_4",
+  "生产记忆写入": false
+}

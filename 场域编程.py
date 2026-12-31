@@ -772,9 +772,13 @@ class 场域编程会话:
         池, 全量 = self.exp._选池(功能, False, 工作权表, 含码=False)
         链, 原因 = None, ""
         try:
-            链, 原因 = self.exp._chain(池, need, 起点, 目标, max_len, None, None, 时钟)
-            if not 链 and 允许放宽:   # 与 compose 的 assoc 放宽一致
-                放宽, _ = self.exp._chain(全量, need, 起点, 目标, max_len, None, None, 时钟)
+            联想尺 = self.state.get("联想差分尺")
+            # 只有显式新差分尺；未配置时由经验册返回 UNKNOWN，不走固定折旧。
+            链, 原因 = self.exp._chain(池, need, 起点, 目标, max_len, None, None, 时钟,
+                                      联想差分尺=联想尺)
+            if not 链 and 允许放宽:
+                放宽, _ = self.exp._chain(全量, need, 起点, 目标, max_len, None, None, 时钟,
+                                         联想差分尺=联想尺)
                 if 放宽:
                     链, 原因 = 放宽, "按功能未通，跨域放宽后接通"
         except Exception as exc:
@@ -1099,8 +1103,10 @@ class 场域编程会话:
             前证 = self._记忆权(fid, 功能)["维"]
             经验 = self.state["经验"].setdefault(fid, {"成功": 0, "失败": 0})
             经验["成功" if verdict == "verified" else "失败"] += 1
+            联想尺 = self.state.get("联想差分尺")
             self.exp.assoc_note(need, fid,
-                                "事件成功" if verdict == "verified" else "事件失败", tick=本轮)
+                                "事件成功" if verdict == "verified" else "事件失败",
+                                tick=本轮, 差分尺=联想尺)
             题账 = self.state.setdefault("题和", {})
             格 = 题账.setdefault("场域:%s:%s" % (功能, fid), [0, 0])
             格[0 if verdict == "verified" else 1] += 1
@@ -1396,7 +1402,8 @@ class 场域编程会话:
                 with contextlib.redirect_stdout(stream):
                     self.exp.compose(功能, need, 目标, 起点, max_len, False,
                                      asserts, 0, 1, 60, True, input_path,
-                                     bool(联想), 工作权表, 时钟, 固定)
+                                     bool(联想), 工作权表, 时钟, 固定,
+                                     联想差分尺=self.state.get("联想差分尺"))
                 lines = [x for x in stream.getvalue().splitlines() if x.strip()]
                 raw = json.loads(lines[-1]) if lines else {"ok": False, "reason": "组合器无返回"}
                 if "verdict" not in raw:
@@ -1412,7 +1419,8 @@ class 场域编程会话:
                         with contextlib.redirect_stdout(段流):
                             self.exp.compose(功能, need, 目标, 起点, max_len, False,
                                              asserts, 0, 1, 60, True, input_path,
-                                             bool(联想), 工作权表, 时钟, 新链)
+                                             bool(联想), 工作权表, 时钟, 新链,
+                                             联想差分尺=self.state.get("联想差分尺"))
                         行 = [x for x in 段流.getvalue().splitlines() if x.strip()]
                         return json.loads(行[-1]) if 行 else {"verdict": "failed",
                                                               "reason": "组合器无返回"}
@@ -1477,9 +1485,11 @@ class 场域编程会话:
                         经验["成功" if verdict == "verified" else "失败"] += 1
                         # 事件联想：把「哪类需求用过谁、成没成」写回 assoc，
                         # 供下一次同类需求检索时抬高/压低排序（幂等）。
-                        if self.exp.assoc_note(need, fid,
-                                               "事件成功" if verdict == "verified" else "事件失败",
-                                               tick=本轮):
+                        联想尺 = self.state.get("联想差分尺")
+                        新联想 = self.exp.assoc_note(
+                            need, fid, "事件成功" if verdict == "verified" else "事件失败",
+                            tick=本轮, 差分尺=联想尺)
+                        if 新联想:
                             联想.append(fid)
                         changes[fid] = {"事件": "成功" if verdict == "verified" else "失败",
                                         "前": 前证}

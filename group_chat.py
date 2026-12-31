@@ -50,7 +50,7 @@ def local_member():
         "kind": "local",
         "enabled": True,
         "model": "分子链检索",
-        "system": "本机细胞生态模型，通过现有总线检索回答。",
+        "system": "本机纯局部激活模型，通过当前唯一记忆账与差分总线检索回答。",
     }
 
 

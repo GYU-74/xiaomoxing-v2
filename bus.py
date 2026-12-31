@@ -161,7 +161,7 @@ class Bus:
         req = urllib.request.Request(self._url(path, params), data=data, headers=headers)
         t0 = time.perf_counter()
         trace = {"channel": "local_bus", "endpoint": path}
-        if path in ("/对话", "/知识检索", "/新跑", "/拍", "/落盘", "/一键训练"):
+        if path in ("/对话", "/知识检索", "/入流", "/落盘", "/一键训练", "/工作区"):
             work_trace.emit("bus", "request", path, "本机总线请求",
                             {"method": "POST" if payload is not None else "GET",
                              "url": self._url(path, params), "payload": payload}, trace=trace)
@@ -198,7 +198,7 @@ class Bus:
         dt = time.perf_counter() - t0
         with self._m:
             self._push(self._ok.setdefault(path, []), dt, MAX_SAMPLES)
-        if path in ("/对话", "/知识检索", "/新跑", "/拍", "/落盘", "/一键训练"):
+        if path in ("/对话", "/知识检索", "/入流", "/落盘", "/一键训练", "/工作区"):
             detail = {"response": result}
             if path == "/对话":
                 detail["content"] = result.get("答") or result.get("回答") or ""
@@ -206,14 +206,14 @@ class Bus:
                             ok=True, elapsed_ms=dt * 1000, trace=trace)
         return result
 
-    # ---------- 高层方法 ----------
-    def status(self):       return self._request("/状态")
-    def cells(self):        return self._request("/细胞")
-    def memory(self, cell=None, limit=200):
-        params = {"limit": limit}
-        if cell is not None: params["胞"] = cell
-        return self._request("/记忆", params)
-    def borrows(self):      return self._request("/借阅")
+    # ---------- 纯局部唯一记忆账 ----------
+    def status(self):
+        return self._request("/状态")
+
+    def memory(self, text, limit=200):
+        """只读指定文本点亮的局部记忆；没有胞号过滤或全账倾倒。"""
+        return self._request("/记忆", {"文本": str(text or ""), "limit": int(limit)})
+
     def runs(self):         return self._request("/运行列表")
     def log(self, run, start=0, stop=200, raw=False):
         params = {"运行": run, "起": start, "止": stop}
@@ -229,23 +229,31 @@ class Bus:
     def ledger_piece(self, face, start=0, count=1):
         return self._request("/家档片", {"面": face, "起": int(start), "数": int(count)})
 
-    def step(self, n=10):
-        n = max(1, min(int(n), 200))
+    def one_click_train(self, text=None, texts=None, persist=True, source="界面训练"):
+        """真实文本逐条进入唯一记忆账；不提供拍数、新建细胞或旧档恢复。"""
+        payload = {"落盘": bool(persist), "源": str(source or "界面训练")}
+        if texts is not None:
+            payload["句们"] = [str(x) for x in texts]
+        else:
+            payload["文本"] = str(text or "")
         with self._step_lock:
-            return self._request("/拍", {"n": n})
-    def new_run(self, ticks=300):
-        with self._step_lock:
-            return self._request("/新跑", payload={"拍数": int(ticks)})
-    def one_click_train(self, ticks=300, persist=True, resume=False):
-        """一键训练：一次请求新建/续训细胞仿真到目标拍数并可选落盘。"""
-        with self._step_lock:
-            return self._request("/一键训练", payload={
-                "拍数": int(ticks), "落盘": bool(persist), "续训": bool(resume)})
+            return self._request("/一键训练", payload=payload)
 
     def save(self):         return self._request("/存档", payload={})
-    def load(self, path):   return self._request("/读档", payload={"档": path})
-    def resume(self, run):  return self._request("/恢复", payload={"运行": run})
     def archive(self):      return self._request("/落盘", payload={})
+
+    def workspace(self, limit=50):
+        return self._request("/工作区", {"limit": max(1, min(int(limit), 200))})
+
+    def workspace_stage(self, text, source="工作区", payload=None):
+        """只暂存当前工作／公式／中间数值，不提交长期记忆慢压队列。"""
+        body = {"文本": str(text or ""), "源": str(source or "工作区"), "压入": False}
+        if payload:
+            body["载荷"] = dict(payload)
+        return self._request("/工作区", payload=body)
+
+    def workspace_retry_failed(self):
+        return self._request("/工作区", payload={"动作": "重试失败"})
 
     def field_code(self, payload):
         return self._request("/场域编程", payload=payload)

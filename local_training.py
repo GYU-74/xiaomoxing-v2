@@ -2,7 +2,7 @@
 """本地 LoRA/SFT 数据、环境与进程管理（不依赖 torch 即可导入）。
 
 训练在独立 Python 环境中运行 training_worker.py；Qt 只负责选择、展示和停止。
-这里的“训练”是真实的 transformers + peft 反向传播，不是细胞生态仿真。
+这里的“训练”是真实的外部 transformers + peft 反向传播，不是纯局部 EVA 主链，也不写回唯一记忆账。
 """
 from __future__ import annotations
 
