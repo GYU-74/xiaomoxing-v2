@@ -15,8 +15,8 @@ import uuid
 
 
 class 慢压缩工作区:
-    # 工作区保留五千字（总司令口径）：满了就该睡，睡醒剥权压入，空间让出来。
-    工作区字数 = 5000
+    # 前台只看得见五千字（总司令口径）：不是容量上限，超出部分实时进后台记忆库。
+    前台字数 = 5000
 
     def __init__(self, 路径, 压入回调, 间隔秒=1.0):
         self.路径 = os.path.abspath(路径)
@@ -108,12 +108,27 @@ class 慢压缩工作区:
             rows = c.execute("SELECT 文 FROM 工作区 WHERE 状态='仅工作区'").fetchall()
         return sum(len(str(r["文"] or "")) for r in rows)
 
+    def 前台窗口(self):
+        """前台只看得到五千字：最近的那五千字。超出的不是丢掉，是已经进后台了。"""
+        with self._连接() as c:
+            rows = c.execute("SELECT 文 FROM 工作区 WHERE 状态='仅工作区' ORDER BY 序 DESC").fetchall()
+        见, 字 = [], 0
+        for r in rows:
+            文 = str(r["文"] or "")
+            if 字 + len(文) > self.前台字数 and 见:
+                break
+            见.append(文)
+            字 += len(文)
+        return {"前台字数": self.前台字数, "可见字": 字, "可见": list(reversed(见)),
+                "可见条": len(见)}
+
     def 箱况(self):
-        """箱体容量：五千字。满了就报「该睡了」——睡醒由慢压缩把暂存剥权压进账，空间让出来。"""
+        """前台可见五千字；其余实时进后台记忆库，不阻塞、不丢。"""
         占 = self.占字()
-        return {"占字": 占, "上限": self.工作区字数, "余字": max(0, self.工作区字数 - 占),
-                "满": 占 >= self.工作区字数,
-                "状态": "该睡了" if 占 >= self.工作区字数 else "还用得"}
+        窗 = self.前台窗口()
+        return {"前台字数": self.前台字数, "工作区占字": 占,
+                "后台占字": max(0, 占 - 窗["可见字"]), "前台可见字": 窗["可见字"],
+                "超出": max(0, 占 - self.前台字数), "该压入": 占 > self.前台字数}
 
     def 状态(self):
         with self._连接() as c:
