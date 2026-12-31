@@ -127,6 +127,21 @@ def run_http():
                    {"状态": chat.get("状态"), "全扫": chat.get("全扫")})
             code, sse = request(port, "/对话/流式", params={"文本": events[0]}, raw=True)
             record("HTTP SSE 同链", code == 200 and b"[DONE]" in sse, {"字节": len(sse)})
+            # 停服前排队列：对话与 SSE 提交的慢压必须真的落完，不能停机时吞件。
+            # 60 秒是防挂死的上限，不是判据阈值；判据只看「待压入=0 且 压入中=0」。
+            deadline = time.monotonic() + 60
+            while True:
+                code, workspace = request(port, "/工作区", params={"limit": 200})
+                pending = int((workspace.get("状态") or {}).get("待压入", 0) or 0)
+                working = int((workspace.get("状态") or {}).get("压入中", 0) or 0)
+                if code == 200 and pending == 0 and working == 0:
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("停服前慢压队列未清空：" + json.dumps(workspace, ensure_ascii=False)[:1200])
+                time.sleep(0.05)
+            record("停服前对话与SSE慢压队列全部真实完成", code == 200 and pending == 0 and working == 0,
+                   {"待压入": pending, "压入中": working,
+                    "已压入": (workspace.get("状态") or {}).get("已压入")})
             code, snapshot = request(port, "/存档", {})
             record("HTTP 唯一账快照", code == 200 and snapshot.get("可续跑") is True
                    and snapshot.get("账行", 0) >= 3,
