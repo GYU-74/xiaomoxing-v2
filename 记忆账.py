@@ -505,6 +505,7 @@ class 记忆账:
         self.快照 = os.path.join(self.根, "记忆账快照.json")
         # 睡时把址箱（索引视图）落盘：起机读它，不再重扫全日志。只存视图，日志仍是正本。
         self.址箱件 = os.path.join(self.根, "址箱缓存.json.gz")
+        self.任务页表 = {}      # 睡时按任务重排的地址页表：地址不动，只换排列
         self._重放()
 
     # ---------- 起机重放 ----------
@@ -547,6 +548,60 @@ class 记忆账:
         self.已写行数 = 总行
         self.睡眠()                           # 起机整理一次，下次起机直接读
 
+    def 排页表(self, 任务=None):
+        """按当前任务重排地址页表（判据 EU）：地址不动，只换排列。
+
+        深＝维达 1（根、确定），浅＝不到 1；同分内用 (任务, 行数) 作种子抖动，
+        既随机又固定：同一任务两次能排出不同顺序，但每次都落盘可复现。
+        这不是第二份账——页表只存地址顺序，删了照常按索引走。
+        """
+        import random
+        任务 = str(任务 or "").strip()
+        键 = set(self.宿主.对(任务)) if 任务 else set()
+        文维 = {}
+        for _a in (getattr(self.宿主, "缓", None) or []):
+            文维[str(getattr(_a, "文", ""))] = getattr(_a, "维", None)
+        层 = {}
+        for 文, 行 in (self.索引 or {}).items():
+            维 = 文维.get(文) or {}
+            最深 = 0.0
+            if isinstance(维, dict):
+                for v in 维.values():
+                    try:
+                        最深 = max(最深, float(v))
+                    except (TypeError, ValueError):
+                        continue
+            关 = len(键 & set(self.宿主.对(文))) if 键 else 0
+            层.setdefault((关, 1 if 最深 >= 1.0 else 0), []).append(文)
+        页 = []
+        深浅 = {0: [], 1: []}
+        r = random.Random("%s|%d" % (任务, int(self.已写行数)))
+        for k in sorted(层, key=lambda x: (-x[0], -x[1])):
+            组 = 层[k]
+            r.shuffle(组)                       # 同分内打散：不走死板顺序
+            页.extend(组)
+            深浅[k[1]].extend(组)
+        self.任务页表 = {"任务": 任务, "行数": int(self.已写行数),
+                        "页": 页, "深": 深浅[1], "浅": 深浅[0]}
+        self._存页表()                        # 排完就落盘：醒时直接按这张表抵达
+        return self.任务页表
+
+    def _存页表(self):
+        """把任务页表并进睡件（读改写）；页表只是地址顺序，丢了照常按索引走。"""
+        import gzip
+        try:
+            件 = {}
+            if os.path.isfile(self.址箱件):
+                with gzip.open(self.址箱件, "rt", encoding="utf-8") as f:
+                    件 = json.load(f)
+            件["任务页表"] = self.任务页表
+            tmp = self.址箱件 + ".tmp"
+            with gzip.open(tmp, "wt", encoding="utf-8") as f:
+                json.dump(件, f, ensure_ascii=False)
+            os.replace(tmp, self.址箱件)
+        except Exception:
+            pass
+
     def 睡眠(self):
         """睡：把索引视图（址箱）落盘，起机不重扫全日志。
 
@@ -556,9 +611,13 @@ class 记忆账:
         import gzip
         try:
             self._写快照()                    # 睡时把运行状态一起落：起机只补尾段，不逐行重放
+        except Exception:
+            pass                              # 快照失败不连累址箱
+        try:
             件 = {"版": 1, "行数": int(self.已写行数),
                   "索引": self.索引, "链含": self.链含,
-                  "边踩史": self.边踩史, "事件史": self.事件史}
+                  "边踩史": self.边踩史, "事件史": self.事件史,
+                  "任务页表": getattr(self, "任务页表", {})}
             try:                          # 思考倒排能序列化才存；不能就起机重建，别带病
                 件["思考倒排"] = self._思考倒排
                 json.dumps(件["思考倒排"])
@@ -591,6 +650,7 @@ class 记忆账:
             self._签集 = {}
             for _k, _史 in (self.边踩史 or {}).items():
                 self._签集[_k] = {str(x.get("事件签")) for x in _史 if isinstance(x, dict)}
+            self.任务页表 = 件.get("任务页表") or {}
             if 件.get("思考倒排"):
                 self._思考倒排 = 件["思考倒排"]
                 self._醒有思考 = True
