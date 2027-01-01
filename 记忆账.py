@@ -574,6 +574,9 @@ class 记忆账:
         self._账版 = 0
         self.读缓存命中 = 0
         self.快照 = os.path.join(self.根, "记忆账快照.json")
+        # 判据 EV：任务页表只是当前任务的读取顺序视图，不是第二份事实账。
+        # 它随唯一账快照继承；丢失后可由现有倒排与候选原序重排，不改事件、权重或地址正本。
+        self.任务页表 = {}
         self._重放()
 
     # ---------- 起机重放 ----------
@@ -743,6 +746,8 @@ class 记忆账:
         宿.已梦太阳 = set(str(x) for x in (s.get("已梦太阳") or []))
         宿.址箱 = copy.deepcopy(s.get("址箱") or 宿.址箱)
         宿.已址梦 = set(str(x) for x in (s.get("已址梦") or []))
+        # 老快照没有这格也能照常恢复；页表缺失只触发可自报的重排，不让旧账失效。
+        self.任务页表 = copy.deepcopy(s.get("任务页表") or {})
 
     def _该快照(self):
         """行数比上次落快照翻倍才落（1,2,4,8…）：不自造阈值，随账自缩放。"""
@@ -772,7 +777,8 @@ class 记忆账:
                "待梦太阳": list(宿.待梦太阳),
                "梦境账": copy.deepcopy(宿.梦境账),
                "已梦太阳": sorted(宿.已梦太阳),
-               "址箱": copy.deepcopy(宿.址箱), "已址梦": sorted(宿.已址梦)}
+               "址箱": copy.deepcopy(宿.址箱), "已址梦": sorted(宿.已址梦),
+               "任务页表": copy.deepcopy(self.任务页表)}
         tmp = self.快照 + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False)
@@ -2476,6 +2482,71 @@ class 记忆账:
                           "权": float(getattr(a, "权", 0) or 0)})
         出.sort(key=lambda x: -x["权"])
         return 出
+
+    # ---------- 任务页表：只存读取顺序，不是第二份账（判据 EV） ----------
+    def 排页表(self, 任务, 候选文=()):
+        """按当前任务的倒排候选排深／浅两列，并把顺序随唯一账快照保存。
+
+        排名沿用局部候选已有的共享对、共享分子、最强对权三维；只有三维全同，
+        才以 ``(任务, 行数)`` 为种子打散。单维达到 1 的进深列，其余进浅列。
+        这里不删事件、不改权、不复制事实内容；同文地址只作为可重建的读取视图。
+        """
+        任务 = str(任务 or "").strip()
+        if not 任务:
+            raise ValueError("任务页表需要真实任务文本")
+        文们 = list(dict.fromkeys(
+            str(x.get("文") or x.get("句") or "") if isinstance(x, dict) else str(x or "")
+            for x in (候选文 or ())))
+        文们 = [x for x in 文们 if x.strip() and x != 任务]
+        with self._锁:
+            self._补文断()
+            问对 = set(self.宿主.对(任务))
+            问分 = set(self.宿主.分子(任务))
+            行们 = []
+            for 原序, 文 in enumerate(文们):
+                d = self.索引.get(文) or {}
+                共 = 问对 & set(d.get("对") or set())
+                共分 = 问分 & set(d.get("分") or set())
+                强 = max((abs(float(self.宿主.W[k].权)) for k in 共 if k in self.宿主.W),
+                         default=0.0)
+                活 = [a for a in self.文断.get(文, [])
+                      if str(getattr(a, "态", "活") or "活") == "活"]
+                维 = getattr(活[-1], "维", None) if 活 else {}
+                深 = False
+                for v in (维 or {}).values() if isinstance(维, dict) else ():
+                    try:
+                        数 = float(v)
+                    except (TypeError, ValueError):
+                        continue
+                    if math.isfinite(数) and 数 >= 1.0:
+                        深 = True
+                        break
+                行们.append({"文": 文, "原序": 原序, "层": "深" if 深 else "浅",
+                             "分": (len(共), len(共分), round(强, 12))})
+            行们.sort(key=lambda x: tuple(-v for v in x["分"]))
+            序 = []
+            i = 0
+            while i < len(行们):
+                j = i + 1
+                while j < len(行们) and 行们[j]["分"] == 行们[i]["分"]:
+                    j += 1
+                同分 = 行们[i:j]
+                种子 = "%s|%d" % (任务, len(文们))
+                同分.sort(key=lambda x: (hashlib.sha256(
+                    (种子 + "|" + x["文"]).encode("utf-8")).hexdigest(), x["原序"]))
+                序.extend(同分)
+                i = j
+            深列 = [x["文"] for x in 序 if x["层"] == "深"]
+            浅列 = [x["文"] for x in 序 if x["层"] == "浅"]
+            self.任务页表 = {
+                "版": 1, "任务": 任务, "行数": len(文们),
+                "排表拍": int(self.宿主.机.拍),
+                "深": 深列, "浅": 浅列, "页": 深列 + 浅列,
+                "口径": "共享对／共享分子／最强对权；同分以(任务,行数)打散；单维>=1为深"
+            }
+            # 页表只是快照里的可丢视图；强制落一次才能让另一账实例醒后继承。
+            self._写快照()
+            return copy.deepcopy(self.任务页表)
 
     # ---------- 局部激活主链：倒排地址→动态点亮集 ----------
     def 局部候选(self, 文, 点亮文=None, top=None):
