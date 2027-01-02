@@ -1875,15 +1875,20 @@ class 记忆账:
         return os.path.join(os.path.dirname(self.根), "输出", "α暂存.jsonl")
 
     def 址箱起点(self, 问):
-        """判据 FO：址箱是**维度节点**，不是点亮信号。
+        """判据 FO／FP：址箱是**维度节点**，节点最小到**单字**。
 
-        分解前先找「已到过的地址」里在本问中出现的词，把命中的词当作**已分解段**，
-        只分解剩下的待解段——不从零开始稠密分解。一个地址都不出现才从头。
+        两层匹配，整词优先：
+          - 整词命中 → `层=整词`，命中的地址词算已分解段，只解待解段（可剪分解）；
+          - 无整词命中 → 降到**单字**节点（`层=单字`），命中的字算已到位置，
+            只作续解线索（不剪分解，避免常用字乱剪）。
+        都没有才 `从头`。单字是节点，不给字赋权。
         """
         问 = str(问 or "")
         if not 问.strip():
-            return {"从头": True, "起点": [], "已解": [], "待解": [], "因": "空问"}
-        最佳, 最佳重 = None, 0
+            return {"从头": True, "层": None, "起点": [], "已解": [], "待解": [],
+                    "字已解": [], "字待解": [], "因": "空问"}
+        字们 = [c for c in 问 if c.strip()]
+        行们 = []
         try:
             径 = self._址箱档()
             if os.path.isfile(径):
@@ -1892,27 +1897,48 @@ class 记忆账:
                     if not line:
                         continue
                     try:
-                        行 = json.loads(line)
+                        d = json.loads(line)
                     except Exception:
                         continue
-                    重 = sum(1 for a in (行.get("维度地址") or [])
-                             if str(a).strip() and str(a) in 问)
-                    if 重 > 最佳重:
-                        最佳, 最佳重 = 行, 重
+                    if d.get("维度地址"):
+                        行们.append(d)
         except Exception:
             pass
-        if 最佳 is None or 最佳重 <= 0:
-            return {"从头": True, "起点": [], "已解": [], "待解": [问.strip()],
-                    "因": "址箱没有重叠地址"}
-        地址 = [str(x) for x in (最佳.get("维度地址") or []) if str(x).strip()]
-        已解 = [a for a in 地址 if a in 问]
-        剩 = 问
-        for a in sorted(已解, key=len, reverse=True):
-            剩 = 剩.replace(a, " ", 1)
-        待解 = [x for x in re.split(r"[\s,，。、；;:：()（）]+", 剩) if x.strip()]
-        return {"从头": False, "起点": 地址, "已解": 已解, "待解": 待解,
-                "问": str(最佳.get("问") or ""), "拍": 最佳.get("拍"),
-                "因": "从已到过的地址节点续解"}
+        最佳, 最佳重 = None, 0
+        for d in 行们:
+            重 = sum(1 for a in d["维度地址"]
+                     if str(a).strip() and str(a) in 问)
+            if 重 > 最佳重:
+                最佳, 最佳重 = d, 重
+        if 最佳 is not None and 最佳重 > 0:
+            地址 = [str(x) for x in 最佳["维度地址"] if str(x).strip()]
+            已解 = [a for a in 地址 if a in 问]
+            剩 = 问
+            for a in sorted(已解, key=len, reverse=True):
+                剩 = 剩.replace(a, " ", 1)
+            待解 = [x for x in re.split(r"[\s,，。、；;:：()（）]+", 剩) if x.strip()]
+            字已 = [c for c in 问 if any(c in a for a in 已解)]
+            return {"从头": False, "层": "整词", "起点": 地址, "已解": 已解,
+                    "待解": 待解, "字已解": 字已, "字待解": [c for c in 字们 if c not in 字已],
+                    "问": str(最佳.get("问") or ""), "拍": 最佳.get("拍"),
+                    "因": "从已到过的地址节点续解（整词）"}
+        最佳字, 重字 = None, 0
+        for d in 行们:
+            串 = "".join(str(x) for x in d["维度地址"])
+            重 = sum(1 for c in 字们 if c in 串)
+            if 重 > 重字:
+                最佳字, 重字 = d, 重
+        if 最佳字 is not None and 重字 > 0:
+            串 = "".join(str(x) for x in 最佳字["维度地址"])
+            字已 = [c for c in 字们 if c in 串]
+            return {"从头": False, "层": "单字",
+                    "起点": [str(x) for x in 最佳字["维度地址"]],
+                    "已解": [], "待解": [问.strip()],
+                    "字已解": 字已, "字待解": [c for c in 字们 if c not in 字已],
+                    "问": str(最佳字.get("问") or ""), "拍": 最佳字.get("拍"),
+                    "因": "无整词命中，按单字节点续解（线索，不剪分解）"}
+        return {"从头": True, "层": None, "起点": [], "已解": [], "待解": [问.strip()],
+                "字已解": [], "字待解": 字们, "因": "址箱没有任何字级重叠"}
 
     def _入场域(self, 行):
         """判据 FM：小事件实时入账即入当前场域——场域是生长出来的，不是段末才建。"""
