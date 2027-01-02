@@ -1915,13 +1915,19 @@ class 记忆账:
     def 结场(self, 名=""):
         """停顿/换题时把当前场域定稿落档，并开新场；早先的小事件不再逐条重算。"""
         读数 = self.当前场域系()
-        场 = {"名": str(名 or ""), "起": self.当前场域.get("起", ""),
+        if 读数["条数"] <= 0:
+            return {"空场": True, "压缩ID": None, "条数": 0}
+        体 = {"版本": 1, "包": "场域压缩包", "名": str(名 or ""),
+              "起": self.当前场域.get("起", ""),
               "时": time.strftime("%Y-%m-%dT%H:%M:%S"), "条数": 读数["条数"],
-              "维": 读数["维"], "来源": sorted((self.当前场域.get("组条") or {}).keys()),
-              "组系数": 读数["组系数"], "调用谱": 读数["调用谱"],
-              "无意识系数串": "UNKNOWN", "说明": "串的写法未裁，先留空；不许编编码",
-              "行": list(self.当前场域.get("行") or []),
-              "已落库": False}
+              "维": 读数["维"], "组系数": 读数["组系数"], "调用谱": 读数["调用谱"],
+              "行": list(self.当前场域.get("行") or [])}
+        体["压缩ID"] = "FLD-" + sha16(json.dumps(体, ensure_ascii=False,
+                                                sort_keys=True, default=str))
+        场 = dict(体, 来源=sorted((self.当前场域.get("组条") or {}).keys()),
+                 无意识系数串="UNKNOWN", 说明="串的写法未裁，先留空；不许编编码",
+                 已落库=True, 落库方式="结场即一次慢压缩：小事件整理成场域压缩包")
+        场.pop("起", None)
         with open(self._场域件(), "a", encoding="utf-8") as f:
             f.write(json.dumps(场, ensure_ascii=False) + "\n")
         self.当前场域 = {"名": str(名 or ""), "起": "", "条数": 0,
