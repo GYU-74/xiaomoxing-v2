@@ -1,0 +1,47 @@
+{
+  "转交说明": "公开网页工具已实际读取；施工进程直连 Wikimedia 的 TLS 失败。本文件只转交已读取的公开正文与元数据，不冒充素材入口.py 直连成功。",
+  "维基百科": {
+    "获取状态": "PASS_WEB_FETCH",
+    "来源证据": "fetch_urls:12400#0",
+    "词条": "人工智能",
+    "正文": "人工智能（英語：artificial intelligence，缩写为AI）指让计算机完成那些以往需要人类智慧才能应付的任务，比如学习、推理、解决问题、感知和决策。它横跨工程学、数学和计算机科学，目标是研究并开发相关方法和软件，让机器能感知环境、运用学习和智能采取行动，从而更可能达成既定目标。\n人工智能的常见应用包括高级网络搜索引擎、聊天机器人、虚拟助手、自动驾驶汽车，以及国际象棋、围棋等策略游戏中的对弈与分析。进入2020年代以来，生成式人工智能被广泛用来按文字提示生成图像、音频和视频。\n人工智能研究的传统目标包括学习、推理、知识表示、规划、自然语言处理和感知，也为机器人学提供支撑。实现这些目标时，研究人员会用到状态空间搜索、数学优化、形式逻辑、人工神经网络等技术，也常借力统计学、运筹学和经济学的方法。此外，人工智能还借鉴心理学、语言学、哲学、神经科学等学科的方法。",
+    "来源": "维基百科",
+    "来源URL": "https://zh.wikipedia.org/wiki/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD",
+    "权利": "CC-BY-SA-4.0",
+    "作者": "Wikipedia contributors",
+    "类型": "百科",
+    "标签": ["维基百科", "公开百科"],
+    "页面版本": 96261047,
+    "页面抓取时间": "2027-01-01T19:00:16Z"
+  },
+  "维基共享音乐": {
+    "获取状态": "METADATA_PASS_WEB_FETCH_BINARY_NOT_DOWNLOADED",
+    "来源证据": "fetch_urls:12401#0",
+    "词条": "JS Bach - Well Tempered Clavier - Prelude in Fugue No.1 in C major.ogg",
+    "正文": "音乐素材培养皿：巴赫《平均律钢琴曲集》C大调前奏曲与赋格 BWV 846；Musopen 公共领域音乐。",
+    "来源": "维基共享资源",
+    "来源URL": "https://commons.wikimedia.org/wiki/File:JS_Bach_-_Well_Tempered_Clavier_-_Prelude_in_Fugue_No.1_in_C_major.ogg",
+    "权利": "CC0",
+    "作者": "Johann Sebastian Bach (1685-1750) (see Musopen for performance author information)",
+    "类型": "音乐素材",
+    "标签": ["音乐", "音频素材", "维基共享资源", "BWV846"],
+    "素材": {
+      "文件名": "File:JS Bach - Well Tempered Clavier - Prelude in Fugue No.1 in C major.ogg",
+      "远程URL": "https://upload.wikimedia.org/wikipedia/commons/a/ac/JS_Bach_-_Well_Tempered_Clavier_-_Prelude_in_Fugue_No.1_in_C_major.ogg",
+      "页面": "https://commons.wikimedia.org/wiki/File:JS_Bach_-_Well_Tempered_Clavier_-_Prelude_in_Fugue_No.1_in_C_major.ogg",
+      "许可原文": "CC0",
+      "许可URL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "作者": "Johann Sebastian Bach (1685-1750) (see Musopen for performance author information)",
+      "远程字节": 3548463,
+      "远程时长秒": 254.16707482993198,
+      "文件": "",
+      "音频特征": {"状态": "UNKNOWN", "原因": "施工进程直连音频超时，未下载；不得写成READY"}
+    }
+  },
+  "百度百科": {
+    "获取状态": "FAIL_HTTP_403",
+    "来源": "百度百科",
+    "来源URL": "https://baike.baidu.com/item/%E7%AB%A0%E9%B1%BC",
+    "处理": "不绕过反爬，不登记伪正文"
+  }
+}

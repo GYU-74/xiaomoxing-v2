@@ -577,6 +577,8 @@ class 记忆账:
         # 判据 EV：任务页表只是当前任务的读取顺序视图，不是第二份事实账。
         # 它随唯一账快照继承；丢失后可由现有倒排与候选原序重排，不改事件、权重或地址正本。
         self.任务页表 = {}
+        from DNA核心 import DNA核心器
+        self.DNA核心 = DNA核心器(self)
         self._重放()
 
     # ---------- 起机重放 ----------
@@ -1527,6 +1529,8 @@ class 记忆账:
             行["父节点核验"] = {"状态": "PASS", "父文": 父文, "依据": "账内已有同文事件"}
         with self._锁:
             self._准备事件身份(行)
+            # 每条真实事件在入流主链接受同一家语 DNA 判定；不是旁路夹具。
+            行["DNA"] = self.DNA核心.评定(行)
             r = self._一拍(行)
             行["拍"] = r["拍"] if r else int(self.宿主.机.拍)
             if r and r.get("覆盖"):
@@ -1537,6 +1541,9 @@ class 记忆账:
                     f.flush()   # 只 flush 到 OS：训练每拍一条，逐条 fsync 会把训练拖慢
                 self.已写行数 += 1
             self._记索引(行, 日志序=self.已写行数)
+            if 记 and 行["DNA"].get("可入列"):
+                # G／T／Map同拍推进；T_core随后直接参与chat_query候选执行与出字。
+                行["DNA"] = self.DNA核心.入列(行)
             父权变 = self._外部关系权变(行, 记=记)
             if 父权变:
                 行["父事件权变"] = 父权变
@@ -2846,6 +2853,17 @@ class 记忆账:
         with self._锁:
             return copy.deepcopy(self.宿主.址箱)
 
+    # ---------- DNA 核心结构与执行投影 ----------
+    def 核心执行(self, 候选):
+        """家语 T_core 投影到现有候选执行与出字序列；不增删候选。"""
+        with self._锁:
+            return self.DNA核心.核心执行(候选)
+
+    def 核重放(self):
+        """显式从唯一日志重建 G／T／Map；不在起机时暗改旧生产核心。"""
+        with self._锁:
+            return self.DNA核心.重放()
+
     # ---------- 状态 ----------
     def 状态(self):
         with self._锁:
@@ -2863,5 +2881,6 @@ class 记忆账:
                     "址箱词数": len((self.宿主.址箱 or {}).get("词序") or []),
                     "址箱地址数": len((self.宿主.址箱 or {}).get("址") or {}),
                     "重放行数": self.重放行数,
+                    "DNA核心": self.DNA核心.状态(),
                     "日志": self.日志,
                     "视图": sorted(self.视图表)}

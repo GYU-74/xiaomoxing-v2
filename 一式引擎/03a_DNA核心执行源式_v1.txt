@@ -1,0 +1,14 @@
+# DNA 核心标尺与执行投影·家语源式 v1
+# Special≡MultiFull；κ＝本条事件非空思考数串。
+# G_core＝结构；T_core＝实际参与候选执行投影的二维张量行；Map_core＝二者版本映射。
+# 本件只写行为律；Python 仅做日志、指纹、序列化与参数装配。
+
+律 DNA入列判定 ‖ 定 $维=入.得数 ‖ 定 $未=sum(1 for v in $维 if v is None) ‖ 定 $全1=(len($维)>=2 and $未==0 and all(float(v)==1.0 for v in $维)) ‖ 定 $有κ=(isinstance(入.思考数串,list) and len(入.思考数串)>0) ‖ 改=入.单维1=any((v is not None and float(v)==1.0) for v in $维) ‖ 改=入.多维全1=$全1 ‖ 改=入.特殊=$全1 ‖ 改=入.有κ=$有κ ‖ 改=入.可入列=($全1 and $有κ) ‖ 改=入.入列因=("READY" if 入.可入列 else ("UNKNOWN维" if $未 else ("多维未满" if not $全1 else "缺κ"))) ‖ 账=DNA入列{多维全1=$全1,有κ=$有κ,可入列=入.可入列}
+
+律 DNA核心入列 ‖ 筛=入.可入列 ‖ 定 $父=核.版本 ‖ 改=核.父版本=$父 ‖ 改=核.版本=核.版本+1 ‖ 改=核.G_core["刻度"]=核.G_core["刻度"]+[{"事件实例":入.事件实例,"文":入.文,"维":list(入.得数),"κ":list(入.思考数串),"来源":入.来源,"父版本":$父,"核心版本":核.版本}] ‖ 改=核.T_core["行"]=核.T_core["行"]+[{"事件实例":入.事件实例,"文":入.文,"值":[1.0,0.0]}] ‖ 改=核.T_core["形状"]=[len(核.T_core["行"]),2] ‖ 账=CoreTrace{父=$父,新=核.版本,事件实例=入.事件实例}
+
+律 核心位阶压制 ‖ 筛=核.版本>0 ‖ 改=核.G_core["位阶"]={x["文"]:(i+1) for i,x in enumerate(reversed(核.G_core["刻度"][:-1]))} ‖ 改=核.G_core["位阶"][核.G_core["刻度"][-1]["文"]]=0 ‖ 改=核.G_core["存续"]=[x["文"] for x in 核.G_core["刻度"]] ‖ 改=核.G_core["压制史"]=核.G_core["压制史"]+[{"核心版本":核.版本,"新入":核.G_core["刻度"][-1]["文"],"位阶":dict(核.G_core["位阶"]),"原件保留":True}] ‖ 改=核.T_core["行"]=[dict(x,值=[1.0,float(核.G_core["位阶"].get(x["文"],0))]) for x in 核.T_core["行"]] ‖ 账=压制{核心版本=核.版本,位阶数=len(核.G_core["位阶"])}
+
+律 DNA核心执行投影 ‖ 定 $行=核.T_core["行"] ‖ 改=入.候选=[dict(c,核心命中=any((x["事件实例"]==str(c.get("event_id") or "") or x["文"]==c["文"]) and float(x["值"][0])==1.0 for x in $行),核心执行值=([float(x["值"][0]) for x in $行 if x["事件实例"]==str(c.get("event_id") or "") or x["文"]==c["文"]][0] if any(x["事件实例"]==str(c.get("event_id") or "") or x["文"]==c["文"] for x in $行) else 0.0),核心位阶=([float(x["值"][1]) for x in $行 if x["事件实例"]==str(c.get("event_id") or "") or x["文"]==c["文"]][0] if any(x["事件实例"]==str(c.get("event_id") or "") or x["文"]==c["文"] for x in $行) else None)) for c in 入.候选] ‖ 改=入.投影前=[c["文"] for c in 入.候选] ‖ 改=入.候选=sorted(入.候选,key=lambda c:(0 if c["核心命中"] else 1,c["核心位阶"] if c["核心命中"] else 0.0,c["原序"])) ‖ 改=入.执行版本=核.版本 ‖ 改=入.张量形状=list(核.T_core["形状"]) ‖ 账=核心执行{版本=核.版本,候选数=len(入.候选)}
+
+律 DNA出字序列 ‖ 改=入.出字=[c["文"] for c in 入.候选] ‖ 改=入.出字差分=(入.出字!=入.投影前) ‖ 账=出字{差分=入.出字差分,首字串=(入.出字[0] if 入.出字 else "")}
