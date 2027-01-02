@@ -1863,6 +1863,63 @@ class 记忆账:
                     "状态": "UNKNOWN", "因": "ΣJ≤0，不平摊"}
         return {"系数": [round(x / 总, 6) for x in 值], "ΣJ": 总, "状态": "READY"}
 
+    # ==== 场域（判据 FL）：一场结束才分解，不逐句调权 ====
+    def _场域件(self):
+        return os.path.join(self.根, "场域.jsonl")
+
+    def 场域分解(self, 行们, 名=""):
+        """判据 FL：工作区／一段结束，把这一段当**一个场域**分解并落档。
+
+        不是每句话各自调权：段内只跑快路（Ω 临时权），段末才做一次场域分解。
+        输出：条数、维度并集、按 J 占比的分组系数（判据 FA）、调用谱（无意识系数）。
+        无意识系数串的写法**未裁** → 记 `UNKNOWN`，不编编码。
+        """
+        行们 = [x for x in (行们 or []) if isinstance(x, dict)]
+        维集, 组J = set(), {}
+        for 行 in 行们:
+            维集 |= set((行.get("维") or {}).keys())
+            组J.setdefault(str(行.get("源") or "UNKNOWN"), []).append(self.事件J(行))
+        # 组系数＝该组 ΣJ ÷ 全场 ΣJ（与「权＝本条÷同拍总数」同构）；任一项缺 J 或 ΣJ≤0 → 全 UNKNOWN。
+        总J, 缺 = 0.0, False
+        for js in 组J.values():
+            for j in js:
+                if j is None:
+                    缺 = True
+                else:
+                    总J += float(j)
+        系数 = {}
+        for k, js in 组J.items():
+            s, 坏 = 0.0, False
+            for j in js:
+                if j is None:
+                    坏 = True
+                else:
+                    s += float(j)
+            系数[k] = "UNKNOWN" if (坏 or 缺 or 总J <= 0) else round(s / 总J, 6)
+        场 = {"名": str(名 or ""), "时": time.strftime("%Y-%m-%dT%H:%M:%S"),
+              "条数": len(行们), "维": sorted(维集), "来源": sorted(组J),
+              "组系数": 系数, "调用谱": self.调用谱(sorted(维集)),
+              "无意识系数串": "UNKNOWN",
+              "说明": "串的写法未裁，先留空；不许编编码",
+              "临时权": [{"文": str(x.get("文") or "")[:40],
+                          "权": float(x.get("当前浮点权") or 0.0)} for x in 行们],
+              "已落库": False}
+        with open(self._场域件(), "a", encoding="utf-8") as f:
+            f.write(json.dumps(场, ensure_ascii=False) + "\n")
+        return 场
+
+    def 停顿落库(self, 场):
+        """判据 FL：**只在停顿／间隔阶段**把临时赋权交出去入库。
+
+        这一刻不直接改 W_mem——真入库走慢压缩队列；这里只报「去哪些临时权、交给谁」，
+        所以它在快路里可安全调用，不会边聊边翻账。
+        """
+        场 = dict(场 or {})
+        场["已落库"] = True
+        return {"去临时权": 场.get("临时权") or [],
+                "入权重库": "慢压缩队列（总线 _慢压缩）",
+                "已落库": True, "条数": int(场.get("条数") or 0)}
+
     def 先干(self, 文们, 动作=None, 并发=4):
         """判据 FG：先干后序——**不在起跑前排谁重要**，边干边降序。
 
