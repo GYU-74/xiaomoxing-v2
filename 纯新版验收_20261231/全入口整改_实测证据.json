@@ -1,8 +1,8 @@
 {
-  "过": 36,
+  "过": 37,
   "总": 37,
-  "状态": "FAIL",
-  "错误": "AssertionError: Qt 新训练与局部记忆页真实构造：{'returncode': 1, 'stdout': '', 'stderr': 'Traceback (most recent call last):\\n  File \"<string>\", line 6, in <module>\\n    from PySide6.QtWidgets import QApplication\\nModuleNotFoundError: No module named \\'PySide6\\'\\n'}",
+  "状态": "PASS",
+  "错误": null,
   "项": [
     {
       "项": "HTTP 状态来自唯一账",
@@ -99,7 +99,7 @@
       "项": "新事件导出不是检查点",
       "过": true,
       "证据": {
-        "目录": "局部事件_20270101_012442",
+        "目录": "局部事件_20270101_192151",
         "恢复方式": "唯一记忆账起机自动重放；本目录不是检查点"
       }
     },
@@ -107,7 +107,7 @@
       "项": "重复导出不造新历史",
       "过": true,
       "证据": {
-        "目录": "局部事件_20270101_012442",
+        "目录": "局部事件_20270101_192151",
         "拍": 0
       }
     },
@@ -170,7 +170,7 @@
     {
       "项": "历史目录只读",
       "过": true,
-      "证据": "局部事件_20270101_012442"
+      "证据": "局部事件_20270101_192151"
     },
     {
       "项": "导出日志含真实主链Trace",
@@ -183,7 +183,7 @@
       "证据": {
         "条数": 17,
         "账行": 17,
-        "字节": 17192,
+        "字节": 21176,
         "正本": "场域编程/记忆账.jsonl"
       }
     },
@@ -191,7 +191,7 @@
       "项": "通用只读路由 /限额",
       "过": true,
       "证据": {
-        "rss_mb": 54.5,
+        "rss_mb": 53.0,
         "rss阈_mb": 512,
         "rss_状态": "绿",
         "记忆条数": 17,
@@ -334,14 +334,14 @@
     },
     {
       "项": "Qt 新训练与局部记忆页真实构造",
-      "过": false,
+      "过": true,
       "证据": {
-        "returncode": 1,
-        "stdout": "",
-        "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 6, in <module>\n    from PySide6.QtWidgets import QApplication\nModuleNotFoundError: No module named 'PySide6'\n"
+        "returncode": 0,
+        "stdout": "{'pages': 15, 'train': False, 'memory': True}\n",
+        "stderr": "qt.multimedia.symbolsresolver: Couldn't load pipewire-0.3 library\nqt.multimedia.symbolsresolver: Couldn't resolve pipewire-0.3 symbols\n"
       }
     }
   ],
-  "隔离数据": "/tmp/全入口整改_limkab8c",
+  "隔离数据": "/tmp/全入口整改_guqd_i6x",
   "生产记忆写入": false
 }

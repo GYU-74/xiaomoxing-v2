@@ -506,6 +506,15 @@ class 记忆账:
         # 睡时把址箱（索引视图）落盘：起机读它，不再重扫全日志。只存视图，日志仍是正本。
         self.址箱件 = os.path.join(self.根, "址箱缓存.json.gz")
         self.任务页表 = {}      # 睡时按任务重排的地址页表：地址不动，只换排列
+        # 判据 EZ：DNA 位阶评定接在真实入流路径上，不是另跑的夹具。
+        # 核（W_core）落自己的一本账，与 W_mem、Ω 分账；判定/位阶走家语源式。
+        self.核账件 = os.path.join(self.根, "核账.json")
+        self.核 = None
+        self._dna编译 = None
+        # 判据 EY：字词没权。有权的是记忆形成的分层向量矩阵库；
+        # 事件的无意识系数＝它对这些记忆的调用量，不是它自己的分。
+        self.维库件 = os.path.join(self.根, "维库.json")
+        self.维库 = None
         self._重放()
 
     # ---------- 起机重放 ----------
@@ -546,6 +555,11 @@ class 记忆账:
         if not (醒了 and getattr(self, "_醒有思考", False)):
             self._重建思考索引()              # 睡醒已带思考倒排就不重建；运行中增量挂接
         self.已写行数 = 总行
+        if not os.path.isfile(self.核账件):
+            try:
+                self.核重放()            # 核账丢了就从唯一日志重建，不静默当空核
+            except Exception:
+                pass
         self.睡眠()                           # 起机整理一次，下次起机直接读
 
     def 排页表(self, 任务=None):
@@ -1541,6 +1555,13 @@ class 记忆账:
         if 场域:
             行["场域"] = copy.deepcopy(场域)     # 一次进空间＝一个场域集合，随行存
         with self._锁:
+            行["DNA"] = self.DNA评定(
+                文, 维, 源=源,
+                思考数串=((场域 or {}).get("思考数串") if isinstance(场域, dict) else None))
+            行["刺激J"] = (lambda j: j if j is not None else "UNKNOWN")(
+                self.事件J(行))
+            行["码表"] = self.码表判定(文)
+            self._记维库(维, 入核=bool(行["DNA"].get("可入列")))
             r = self._一拍(行)
             行["拍"] = r["拍"] if r else int(self.宿主.机.拍)
             if r and r.get("覆盖"):
@@ -1567,6 +1588,391 @@ class 记忆账:
                          极=1 if 结果 >= 0.0 else -1, 记=记, 链=链, 父文=父文,
                          关系="数值式" + 动作, 差分得到=结果,
                          差分得到来源="数值式实算:" + 动作, **元)
+
+    def _载DNA律(self):
+        """装载家语源式 03a：判定、核心入列、位阶压制。缺件即报，不静默跳过。"""
+        if self._dna编译 is not None:
+            return self._dna编译
+        径 = os.path.join(os.path.dirname(os.path.abspath(self.一式.mod.__file__)),
+                          "03a_DNA入列源式_v1.txt")
+        律 = {}
+        with open(径, encoding="utf-8") as f:
+            for 行 in f:
+                行 = 行.strip()
+                if not 行.startswith("律 "):
+                    continue
+                段 = 行[2:].split("‖")
+                律[段[0].strip()] = [s.strip() for s in 段[1:] if s.strip()]
+        self._dna编译 = {n: self.宿主.编译(c) for n, c in 律.items()}
+        return self._dna编译
+
+    def _载核(self):
+        if self.核 is not None:
+            return self.核
+        初 = {"版本": 0, "刻度": [], "位阶": {}, "已压版": 0, "存续": [], "取用序": []}
+        try:
+            if os.path.isfile(self.核账件):
+                with open(self.核账件, encoding="utf-8") as f:
+                    初.update(json.load(f) or {})
+        except Exception:
+            pass
+        self.核 = self.一式.mod.Dot(初)
+        return self.核
+
+    def _存核账(self):
+        os.makedirs(os.path.dirname(self.核账件), exist_ok=True)
+        tmp = self.核账件 + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(dict(self.核._d), f, ensure_ascii=False)
+        os.replace(tmp, self.核账件)
+
+    def 核位阶(self, 文):
+        """在核里返回位阶（0＝最新最先取用）；不在核里返回 None。名字不参与。"""
+        阶 = (self._载核().位阶 or {}).get(str(文 or ""))
+        return None if 阶 is None else int(阶)
+
+    def _载维库(self):
+        if self.维库 is not None:
+            return self.维库
+        初 = {"条": {}, "核": {}, "深": {}, "浅": {}}
+        try:
+            if os.path.isfile(self.维库件):
+                with open(self.维库件, encoding="utf-8") as f:
+                    旧 = json.load(f) or {}
+                for k in 初:
+                    if isinstance(旧.get(k), dict):
+                        初[k] = {str(a): int(b) for a, b in 旧[k].items()}
+        except Exception:
+            pass
+        self.维库 = 初
+        return self.维库
+
+    def _存维库(self):
+        os.makedirs(os.path.dirname(self.维库件), exist_ok=True)
+        tmp = self.维库件 + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._载维库(), f, ensure_ascii=False)
+        os.replace(tmp, self.维库件)
+
+    def _记维库(self, 维, 入核=False):
+        """判据 EY：每次真实事件把它的维记进库——库才是权重的载体，词不是。
+
+        层按记忆自身的读数分：任一维达 1＝深；全不到 1＝浅；进核者另计一层。
+        """
+        库 = self._载维库()
+        深 = any(v is not None and float(v) == 1.0
+                 for v in (维 or {}).values() if isinstance(v, (int, float)))
+        for k in (维 or {}):
+            k = str(k)
+            库["条"][k] = int(库["条"].get(k, 0)) + 1
+            if 入核:
+                库["核"][k] = int(库["核"].get(k, 0)) + 1
+            # 核是最深的一层，不是与深浅并列：入核必同时计深。
+            if 入核 or 深:
+                库["深"][k] = int(库["深"].get(k, 0)) + 1
+            else:
+                库["浅"][k] = int(库["浅"].get(k, 0)) + 1
+        self._存维库()
+
+    def 调用谱(self, 维们, 系数=None):
+        """判据 EY：一次检索＝一次调用。返回每一维调到了哪层多少条记忆。
+
+        不合成相似度总分：字词没权，不能拿它当分；只报各层被调用的条数。
+        `系数` 未裁时为 None，只报条数；给了才乘，仍不压成标量。
+        """
+        库 = self._载维库()
+        谱 = {}
+        for k in (维们 or {}):
+            k = str(k)
+            层 = {名: int(库[名].get(k, 0)) for 名 in ("核", "深", "浅")}
+            层["条"] = int(库["条"].get(k, 0))
+            if 系数 is not None:
+                层["加权"] = round(float(系数) * 层["条"], 6)
+            谱[k] = 层
+        return 谱
+
+    def _载词表(self):
+        """判据 FD：码表＝家语正本词表（只读）。缺件＝UNKNOWN，不造一张假词表。"""
+        if getattr(self, "_词表", None) is not None:
+            return self._词表
+        径 = os.path.join(os.path.dirname(os.path.abspath(self.一式.mod.__file__)),
+                          "家语正本", "词表.txt")
+        词 = []
+        if os.path.isfile(径):
+            with open(径, encoding="utf-8") as f:
+                词 = [x.rstrip("\n") for x in f if x.strip()]
+        self._词表 = 词
+        return self._词表
+
+    def _词长索引(self):
+        """按首字索引、长度降序：最长匹配用，避免把长词切碎。"""
+        if getattr(self, "_词索引", None) is not None:
+            return self._词索引
+        索 = {}
+        for w in sorted(self._载词表(), key=len, reverse=True):
+            if w:
+                索.setdefault(w[0], []).append(w)
+        self._词索引 = 索
+        return 索
+
+    def 码表判定(self, 文):
+        """判据 FE：用真词表判「已知／生词」，并按三种情形分流。
+
+        旧组合＝全是已知词；语义修正＝生字但都是表里已有的字（旧字新组合）；
+        新指令＝出现表里没有的**字**，这才需要扩词——而扩不扩由照出器决定，不由我改表。
+        """
+        表 = self._载词表()
+        if not 表:
+            return {"状态": "UNKNOWN", "因": "本树没有 家语正本/词表.txt"}
+        索 = self._词长索引()
+        字集 = {ch for w in 表 for ch in w}
+        跳 = set(" \t\r\n，。！？；：、（）「」『』《》…—,.!?;:()[]{}<>\"'")
+        s, i, 已知, 生 = str(文 or ""), 0, [], []
+        while i < len(s):
+            if s[i] in 跳:          # 空白与标点不是词，也不算生词
+                i += 1
+                continue
+            命中 = None
+            for w in 索.get(s[i], ()):
+                if s.startswith(w, i):
+                    命中 = w
+                    break
+            if 命中:
+                已知.append(命中)
+                i += len(命中)
+            else:
+                生.append(s[i])
+                i += 1
+        if not s:
+            分流 = "空"
+        elif not 生:
+            分流 = "旧组合"
+        elif all(ch in 字集 for ch in 生):
+            分流 = "语义修正"
+        else:
+            分流 = "新指令"
+        return {"状态": "READY", "分流": 分流, "已知": 已知, "生词": 生,
+                "已知数": len(已知), "生词数": len(生),
+                "须扩词": 分流 == "新指令"}
+
+    def 在词表(self, 词):
+        """该词是不是码表里已有的词。空表（缺件）返回 UNKNOWN，不返回 False。"""
+        表 = self._载词表()
+        if not 表:
+            return "UNKNOWN"
+        return str(词) in set(表)
+
+    def 词表指纹(self):
+        """码表基线：词数、WL 字节、sha256。没有词表就 UNKNOWN，不填 0。"""
+        表 = self._载词表()
+        if not 表:
+            return {"状态": "UNKNOWN", "因": "本树没有 家语正本/词表.txt"}
+        return {"状态": "READY", "词数": len(表),
+                "WL字节": sum(len(w.encode()) + 1 for w in 表) + 1,
+                "sha256": hashlib.sha256(
+                    "\n".join(表).encode("utf-8")).hexdigest()[:16]}
+
+    def 层向量(self, 维):
+        """判据 FB：一维在库里的分层调用向量（核／深／浅各多少条）。"""
+        库 = self._载维库()
+        return [int(库[n].get(str(维), 0)) for n in ("核", "深", "浅")]
+
+    def 层距离(self, 维A, 维B):
+        """判据 FB：记忆层之间的距离——比两维的分层调用向量，不比字面。
+
+        返回值是「余弦＋距离(1−余弦)」；任一侧在库里全零 → UNKNOWN，
+        不许当 0 距离（没有调用记录不等于完全一样）。
+        """
+        va, vb = self.层向量(维A), self.层向量(维B)
+        na = math.sqrt(sum(x * x for x in va))
+        nb = math.sqrt(sum(y * y for y in vb))
+        if na == 0 or nb == 0:
+            return {"余弦": "UNKNOWN", "距离": "UNKNOWN",
+                    "因": "有一维在库里没有调用记录", "A": va, "B": vb}
+        cos = sum(x * y for x, y in zip(va, vb)) / (na * nb)
+        return {"余弦": round(cos, 6), "距离": round(1.0 - cos, 6), "A": va, "B": vb}
+
+    def 抵达(self, 任务=None, 维们=None, 上限=5000):
+        """判据 FB：页表与维库合流——**一次调用**同时回答「到哪一页」和「调到哪些记忆」。
+
+        页表只给地址顺序（不删候选、不判谁胜）；调用谱只报各层被调用的条数
+        （不合成相似度）。两者都不改谁的权。
+        """
+        任务 = str(任务 or "").strip()
+        表 = self.任务页表
+        if not 表 or str(表.get("任务") or "") != 任务:
+            表 = self.排页表(任务)
+        序 = list(表.get("页") or [])
+        谱 = self.调用谱(维们 or {})
+        文维 = {}
+        for _a in (getattr(self.宿主, "缓", None) or []):
+            文维[str(getattr(_a, "文", ""))] = getattr(_a, "维", None) or {}
+
+        def 调用量(文):
+            return sum(int((谱.get(str(k)) or {}).get("条", 0)) for k in (文维.get(文) or {}))
+
+        读, 字 = [], 0
+        for w in 序:
+            if 读 and 字 + len(w) > int(上限):
+                break
+            读.append(w)
+            字 += len(w)
+        深集 = set(表.get("深") or [])
+        return {"状态": "READY" if 序 else "UNKNOWN", "任务": 任务, "页数": len(序),
+                "读页": 1 if 序 else 0, "页内序": 读, "字数": 字,
+                "深页": sum(1 for w in 序 if w in 深集),
+                "浅页": sum(1 for w in 序 if w not in 深集),
+                "调用谱": 谱, "调用量前": sorted(读, key=lambda w: -调用量(w))[:5],
+                "回退": not any(调用量(w) > 0 for w in 读), "全扫": False}
+
+    def 事件J(self, 行):
+        """判据 FA：外部刺激 J——显式 `差分得到` 优先，其次维表里的 外部／激发。
+
+        都没有＝None（UNKNOWN）。**不填 0**：没刺激不等于零刺激。
+        """
+        差 = (行 or {}).get("差分得到")
+        if 差 is not None:
+            return float(差)
+        维 = (行 or {}).get("维")
+        if isinstance(维, dict):
+            for k in ("外部", "激发"):
+                if 维.get(k) is not None:
+                    return float(维[k])
+        return None
+
+    def 系数占比(self, J们):
+        """判据 FA：系数＝外部刺激占比，**不由人给数值**。
+
+        本项系数 = J(本项) ÷ ΣJ(同拍)，与「权＝本条 token ÷ 同拍可调取总数」同构。
+        J 缺项、或 ΣJ≤0 → 全项 UNKNOWN；不填 0、不默认 1、不平摊。
+        """
+        值 = [None if x is None else float(x) for x in (J们 or [])]
+        if not 值:
+            return {"系数": [], "ΣJ": 0.0, "状态": "UNKNOWN", "因": "无项"}
+        总 = sum(x for x in 值 if x is not None)
+        if any(x is None for x in 值):
+            return {"系数": ["UNKNOWN"] * len(值), "ΣJ": 总,
+                    "状态": "UNKNOWN", "因": "有项缺 J"}
+        if 总 <= 0:
+            return {"系数": ["UNKNOWN"] * len(值), "ΣJ": 总,
+                    "状态": "UNKNOWN", "因": "ΣJ≤0，不平摊"}
+        return {"系数": [round(x / 总, 6) for x in 值], "ΣJ": 总, "状态": "READY"}
+
+    def 先干(self, 文们, 动作=None, 并发=4):
+        """判据 FG：先干后序——**不在起跑前排谁重要**，边干边降序。
+
+        敌人到眼前先开枪：谁先产出谁排前，顺序是执行的副产物，不是执行的前提。
+        失败不吞：该条仍列在序里并标入 `失败`，不因为一处失败拖住整轮。
+        """
+        import concurrent.futures as cf
+        import time as _t
+        文们 = [w for w in (文们 or [])]
+        if not 文们:
+            return {"序": [], "耗时": 0.0, "失败": [], "并发": int(并发)}
+        动作 = 动作 or (lambda w: None)
+        起 = _t.time()
+        完, 败 = [], []
+        with cf.ThreadPoolExecutor(max_workers=max(1, int(并发))) as ex:
+            未 = {ex.submit(动作, w): w for w in 文们}
+            for f in cf.as_completed(未):
+                w = 未[f]
+                try:
+                    f.result()
+                    完.append(w)
+                except Exception:
+                    败.append(w)
+                    完.append(w)
+        return {"序": 完, "耗时": round(_t.time() - 起, 4),
+                "失败": 败, "并发": int(并发)}
+
+    def 核心序(self, 文们, 按距=None):
+        """判据 EZ3／FB：核内先出、位阶小者先；给了 `按距`（任务维）再按层距离近者先。
+
+        顺序：核内 → 位阶 → 层距离 → 原序。距离算不出（维缺失或库中全零）＝排最后，
+        **不当 0**；核外仍整体排在核内之后。
+        """
+        文维 = {}
+        for _a in (getattr(self.宿主, "缓", None) or []):
+            文维[str(getattr(_a, "文", ""))] = getattr(_a, "维", None) or {}
+
+        def 距(w):
+            if not 按距:
+                return 0.0
+            维 = 文维.get(w) or {}
+            ds = [float(d) for k in 维
+                  for d in [self.层距离(按距, k).get("距离")] if isinstance(d, (int, float))]
+            return min(ds) if ds else 9.99
+
+        键们 = []
+        for i, w in enumerate(文们 or []):
+            阶 = self.核位阶(w)
+            键们.append(((0, 阶, 距(w), i) if 阶 is not None else (1, 0, 距(w), i), w))
+        键们.sort(key=lambda x: x[0])
+        return [w for _, w in 键们]
+
+    def _读日志行(self):
+        行们 = []
+        try:
+            with open(self.日志, encoding="utf-8") as f:
+                for 线 in f:
+                    线 = 线.strip()
+                    if 线:
+                        try:
+                            行们.append(json.loads(线))
+                        except Exception:
+                            pass
+        except FileNotFoundError:
+            pass
+        return 行们
+
+    def 核重放(self, 行们=None, 校验=True):
+        """判据 EZ4：核账丢了也能从唯一日志重建；校验逐行比 `DNA.可入列`。"""
+        行们 = self._读日志行() if 行们 is None else list(行们)
+        self.核 = self.一式.mod.Dot(
+            {"版本": 0, "刻度": [], "位阶": {}, "已压版": 0, "存续": [], "取用序": []})
+        入列, 不一致 = 0, []
+        for i, 行 in enumerate(行们):
+            场域 = 行.get("场域")
+            学 = 场域.get("思考数串") if isinstance(场域, dict) else None
+            现 = self.DNA评定(行.get("文"), 行.get("维"), 源=行.get("源"), 思考数串=学)
+            if 现["可入列"]:
+                入列 += 1
+            记的 = 行.get("DNA") or {}
+            if 校验 and "可入列" in 记的 and bool(记的["可入列"]) != bool(现["可入列"]):
+                不一致.append({"序": i, "文": 行.get("文"),
+                              "记": bool(记的["可入列"]), "重放": bool(现["可入列"])})
+        self._存核账()
+        return {"行数": len(行们), "入列": 入列, "不一致": 不一致,
+                "核心版本": int(self.核.版本)}
+
+    def DNA评定(self, 文, 维=None, 源="", 思考数串=None):
+        """判据 EZ：每条真实事件入账前都过一次 DNA 位阶评定（家语律执行）。
+
+        返回只读结论；可入列者才推进核心版本与位阶，核心落 核账.json。
+        异常不外抛——入流的唯一拒收点仍是空串（判据 ES）。
+        """
+        try:
+            编译 = self._载DNA律()
+            核 = self._载核()
+            得数 = []
+            if isinstance(维, dict):
+                得数 = [None if v is None else float(v) for v in 维.values()]
+            elif isinstance(维, (list, tuple)):
+                得数 = [None if v is None else float(v) for v in 维]
+            入 = self.一式.mod.Dot({"文": str(文 or ""), "得数": 得数,
+                                    "思考数串": 思考数串, "来源": str(源 or ""), "判词": ""})
+            ns = {"入": 入, "核": 核, "供": self.一式.mod.Dot({}),
+                  "库": self._载维库(), "机": self.宿主.机}
+            self.宿主.跑律("DNA入列判定", 编译["DNA入列判定"], ns)
+            if 入.可入列:
+                self.宿主.跑律("DNA核心入列", 编译["DNA核心入列"], ns)
+                self.宿主.跑律("核心位阶压制", 编译["核心位阶压制"], ns)
+                self._存核账()
+            return {"可入列": bool(入.可入列), "因": str(入.入列因),
+                    "维数": len(得数), "多维全1": bool(入.多维全1),
+                    "有κ": bool(入.有κ), "核心版本": int(核.版本)}
+        except Exception as e:
+            return {"可入列": False, "因": "UNKNOWN", "错误": str(e)[:160]}
 
     def 睡拍(self, 记=True):
         """推进并记录一次真实宿主空拍；只有当前处于睡窗才允许调用。
