@@ -1870,6 +1870,50 @@ class 记忆账:
     def _场域件(self):
         return os.path.join(self.根, "场域.jsonl")
 
+    def _址箱档(self):
+        """址箱暂存档：α 系数＋维度地址（总线写，这里只读）。"""
+        return os.path.join(os.path.dirname(self.根), "输出", "α暂存.jsonl")
+
+    def 址箱起点(self, 问):
+        """判据 FO：址箱是**维度节点**，不是点亮信号。
+
+        分解前先找「已到过的地址」里在本问中出现的词，把命中的词当作**已分解段**，
+        只分解剩下的待解段——不从零开始稠密分解。一个地址都不出现才从头。
+        """
+        问 = str(问 or "")
+        if not 问.strip():
+            return {"从头": True, "起点": [], "已解": [], "待解": [], "因": "空问"}
+        最佳, 最佳重 = None, 0
+        try:
+            径 = self._址箱档()
+            if os.path.isfile(径):
+                for line in open(径, encoding="utf-8"):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        行 = json.loads(line)
+                    except Exception:
+                        continue
+                    重 = sum(1 for a in (行.get("维度地址") or [])
+                             if str(a).strip() and str(a) in 问)
+                    if 重 > 最佳重:
+                        最佳, 最佳重 = 行, 重
+        except Exception:
+            pass
+        if 最佳 is None or 最佳重 <= 0:
+            return {"从头": True, "起点": [], "已解": [], "待解": [问.strip()],
+                    "因": "址箱没有重叠地址"}
+        地址 = [str(x) for x in (最佳.get("维度地址") or []) if str(x).strip()]
+        已解 = [a for a in 地址 if a in 问]
+        剩 = 问
+        for a in sorted(已解, key=len, reverse=True):
+            剩 = 剩.replace(a, " ", 1)
+        待解 = [x for x in re.split(r"[\s,，。、；;:：()（）]+", 剩) if x.strip()]
+        return {"从头": False, "起点": 地址, "已解": 已解, "待解": 待解,
+                "问": str(最佳.get("问") or ""), "拍": 最佳.get("拍"),
+                "因": "从已到过的地址节点续解"}
+
     def _入场域(self, 行):
         """判据 FM：小事件实时入账即入当前场域——场域是生长出来的，不是段末才建。"""
         场 = self.当前场域
