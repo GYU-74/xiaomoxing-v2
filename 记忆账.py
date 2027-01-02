@@ -2041,6 +2041,38 @@ class 记忆账:
                         "维": [], "组J": {}, "组条": {}, "行": []}
         return 场
 
+    def 场域式子(self, 名=""):
+        """判据 FS：分解**必须有输出**——把当前场域写成一行式子，不许算完就丢。
+
+        形如：`写代码 ＞ 5*{用户} + 3*{实时}；ΣJ=8；无意识系数串=UNKNOWN`。
+        系数取各组刺激 J 的实测量（不是占比、不是我编的数）；
+        「法院临权」那一项口径未裁 → 写 UNKNOWN，不编 10。
+        """
+        组J = dict((self.当前场域 or {}).get("组J") or {})
+        项, 总 = [], 0.0
+        for g, v in 组J.items():
+            列 = list(v) if isinstance(v, (list, tuple)) else [v]
+            if any(x is None for x in 列) or not 列:
+                项.append("UNKNOWN*{%s}" % g)
+                continue
+            v = sum(float(x) for x in 列)
+            总 += v
+            项.append("%g*{%s}" % (round(v, 4), g))
+        条 = int((self.当前场域 or {}).get("条数") or 0)
+        左 = str(名 or (self.当前场域 or {}).get("名") or "").strip() or "本次事件"
+        if not 条:
+            return {"式": "", "状态": "空场", "条数": 0, "文": ""}
+        if any(x.startswith("UNKNOWN") for x in 项):
+            式 = "%s ＞ %s；ΣJ=UNKNOWN；无意识系数串=UNKNOWN" % (左, " + ".join(项))
+            状 = "UNKNOWN"
+        else:
+            式 = "%s ＞ %s；ΣJ=%g；无意识系数串=UNKNOWN" % (左, " + ".join(项) or "UNKNOWN", 总)
+            状 = "READY"
+        return {"式": 式, "左": 左, "项": 项, "ΣJ": (None if 状 == "UNKNOWN" else round(总, 6)),
+                "串": "UNKNOWN", "法院临权项": "UNKNOWN（口径未裁，不编 10）",
+                "条数": 条, "维": list((self.当前场域 or {}).get("维") or []),
+                "状态": 状, "文": 式}
+
     def 场域分解(self, 行们, 名=""):
         """判据 FL：工作区／一段结束，把这一段当**一个场域**分解并落档。
 
@@ -2287,6 +2319,9 @@ class 记忆账:
                     f.flush()
                 self.已写行数 += 1
                 self._记索引(行, 日志序=self.已写行数)
+            # 判据 FM：小事件一入账即进当前场域——并列式同拍多条也逐条入场。
+            for 行 in 新行们:
+                self._入场域(行)
             权变们 = []
             for 行 in 新行们:
                 变 = self._外部关系权变(行)
