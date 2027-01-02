@@ -505,7 +505,9 @@ class 记忆账:
         self.快照 = os.path.join(self.根, "记忆账快照.json")
         # 睡时把址箱（索引视图）落盘：起机读它，不再重扫全日志。只存视图，日志仍是正本。
         self.址箱件 = os.path.join(self.根, "址箱缓存.json.gz")
-        self.任务页表 = {}      # 睡时按任务重排的地址页表：地址不动，只换排列
+        self.任务页表 = {}
+        # 判据 FM：当前场域——小事件入账就进场域，边来边长；结场才定稿落档。
+        self.当前场域 = {"名": "", "起": "", "条数": 0, "维": [], "组J": {}, "组条": {}, "行": []}      # 睡时按任务重排的地址页表：地址不动，只换排列
         # 判据 EZ：DNA 位阶评定接在真实入流路径上，不是另跑的夹具。
         # 核（W_core）落自己的一本账，与 W_mem、Ω 分账；判定/位阶走家语源式。
         self.核账件 = os.path.join(self.根, "核账.json")
@@ -1567,6 +1569,7 @@ class 记忆账:
             行["事件事实"] = {"已发生": True, "陈述": str(文 or ""),
                              "来源": str(源 or ""), "依据": "本条入流即发生，不需另证"}
             self._记维库(维, 入核=bool(行["DNA"].get("可入列")))
+            self._入场域(行)
             r = self._一拍(行)
             行["拍"] = r["拍"] if r else int(self.宿主.机.拍)
             if r and r.get("覆盖"):
@@ -1866,6 +1869,59 @@ class 记忆账:
     # ==== 场域（判据 FL）：一场结束才分解，不逐句调权 ====
     def _场域件(self):
         return os.path.join(self.根, "场域.jsonl")
+
+    def _入场域(self, 行):
+        """判据 FM：小事件实时入账即入当前场域——场域是生长出来的，不是段末才建。"""
+        场 = self.当前场域
+        场["条数"] = int(场.get("条数") or 0) + 1
+        if not 场.get("起"):
+            场["起"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        场["维"] = sorted(set(场.get("维") or []) | set((行.get("维") or {}).keys()))
+        源 = str(行.get("源") or "UNKNOWN")
+        场["组条"][源] = int(场["组条"].get(源, 0)) + 1
+        场["组J"].setdefault(源, []).append(self.事件J(行))
+        场["行"].append({"文": str(行.get("文") or "")[:40], "源": 源})
+        return 场
+
+    def 当前场域系(self):
+        """实时读数：组系数＝该组 ΣJ ÷ 当前场域 ΣJ；任一项缺 J → 全 UNKNOWN。"""
+        场 = self.当前场域
+        总J, 缺 = 0.0, False
+        for js in (场.get("组J") or {}).values():
+            for j in js:
+                if j is None:
+                    缺 = True
+                else:
+                    总J += float(j)
+        系数 = {}
+        for k, js in (场.get("组J") or {}).items():
+            s, 坏 = 0.0, False
+            for j in js:
+                if j is None:
+                    坏 = True
+                else:
+                    s += float(j)
+            系数[k] = "UNKNOWN" if (坏 or 缺 or 总J <= 0) else round(s / 总J, 6)
+        return {"条数": int(场.get("条数") or 0), "起": 场.get("起", ""),
+                "维": list(场.get("维") or []), "组条": dict(场.get("组条") or {}),
+                "组系数": 系数, "ΣJ": 总J,
+                "调用谱": self.调用谱(list(场.get("维") or []))}
+
+    def 结场(self, 名=""):
+        """停顿/换题时把当前场域定稿落档，并开新场；早先的小事件不再逐条重算。"""
+        读数 = self.当前场域系()
+        场 = {"名": str(名 or ""), "起": self.当前场域.get("起", ""),
+              "时": time.strftime("%Y-%m-%dT%H:%M:%S"), "条数": 读数["条数"],
+              "维": 读数["维"], "来源": sorted((self.当前场域.get("组条") or {}).keys()),
+              "组系数": 读数["组系数"], "调用谱": 读数["调用谱"],
+              "无意识系数串": "UNKNOWN", "说明": "串的写法未裁，先留空；不许编编码",
+              "行": list(self.当前场域.get("行") or []),
+              "已落库": False}
+        with open(self._场域件(), "a", encoding="utf-8") as f:
+            f.write(json.dumps(场, ensure_ascii=False) + "\n")
+        self.当前场域 = {"名": str(名 or ""), "起": "", "条数": 0,
+                        "维": [], "组J": {}, "组条": {}, "行": []}
+        return 场
 
     def 场域分解(self, 行们, 名=""):
         """判据 FL：工作区／一段结束，把这一段当**一个场域**分解并落档。
