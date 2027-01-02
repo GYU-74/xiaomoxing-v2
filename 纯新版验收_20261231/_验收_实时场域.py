@@ -58,6 +58,10 @@ c3 = 账.当前场域系()
 记("Z6 有项缺 J → 组系数全 UNKNOWN（不填 0、不平摊）",
   all(v == "UNKNOWN" for v in c3["组系数"].values()), c3["组系数"])
 
+记("Z7 场域是录入缓存（热），与址箱读取缓存分账",
+  c3["缓存"]["层"] == "热·录入" and c3["缓存"]["在内存"] == c3["条数"]
+  and "址箱" in c3["缓存"]["不是"], c3["缓存"])
+
 总 = {"状态": "PASS" if all(x["过"] for x in R) else "FAIL",
       "过": sum(1 for x in R if x["过"]), "总": len(R),
       "错误": [x["项"] for x in R if not x["过"]]}
